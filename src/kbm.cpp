@@ -91,6 +91,7 @@ static bool walk_active() {
     float m[4];
     return camera_stick_map(m);
 }
+static bool game_in_front();
 // Steady, smooth keys (test): the keys walk through the pad's stick, so they aren't limited to 8
 // directions. Build-46 did that and the character jittered, probably because the game switched
 // between keyboard and pad each frame; so here the mouse is kept from the game as well.
@@ -103,7 +104,18 @@ volatile LONG g_kb_reads;  // keyboard state reads during smooth keys (the walki
 static bool smooth_active() { return walk_active() && shots_walk_smooth_keys() && xinput_pad_live(); }
 bool kbm_walk_vector(float* x, float* y) {
     if (!smooth_active()) return false;
-    LONG k = g_state_keys | g_data_keys;
+    // From Windows' own key state, not from the game's keyboard reads: build-54's log still showed
+    // the keys missing from about half the pad reads. (Scan codes to keys for this layout, so the
+    // keys by position: Z Q S D on AZERTY.)
+    static UINT vk[4];
+    if (!vk[0])
+        for (int i = 0; i < 4; i++) vk[i] = MapVirtualKeyW(WALK_DIK[i], MAPVK_VSC_TO_VK);
+    LONG k = 0;
+    if (game_in_front())
+        for (int i = 0; i < 4; i++)
+            if (vk[i] && (GetAsyncKeyState((int)vk[i]) & 0x8000)) k |= 1 << i;
+    (void)g_state_keys;
+    (void)g_data_keys;
     float fx = (float)(((k & 8) ? 1 : 0) - ((k & 2) ? 1 : 0)), fy = (float)(((k & 1) ? 1 : 0) - ((k & 4) ? 1 : 0));
     if (fx == 0 && fy == 0) return false;
     float l = sqrtf(fx * fx + fy * fy);

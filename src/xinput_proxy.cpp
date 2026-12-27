@@ -205,16 +205,18 @@ static void filter(DWORD user, XINPUT_STATE* st) {
         st->Gamepad.sThumbLX = clamp16(m[0] * x + m[1] * y);
         st->Gamepad.sThumbLY = clamp16(m[2] * x + m[3] * y);
         // The walking log (smooth keys only): 5 times a second, what the game was sent and how often it read.
-        static LONG reads;
+        static LONG reads, keyless;
         static DWORD last;
         reads++;
+        if (!keys) keyless++;
         if (shots_walk_smooth_keys() && GetTickCount() - last > 200) {
             extern volatile LONG g_kb_reads;
             Vec3 p{};
             camera_player_pos(&p);
-            logf("walking: pad %d (keys %d) stick %d %d, buttons %04X, %ld pad / %ld keyboard reads, at %.2f %.2f", (int)user, (int)keys,
-                 st->Gamepad.sThumbLX, st->Gamepad.sThumbLY, st->Gamepad.wButtons, reads, InterlockedExchange(&g_kb_reads, 0), p.x, p.z);
-            reads = 0;
+            logf("walking: pad %d (keys %d) stick %d %d, buttons %04X, %ld pad reads (%ld without the keys) / %ld keyboard reads, at %.2f %.2f",
+                 (int)user, (int)keys, st->Gamepad.sThumbLX, st->Gamepad.sThumbLY, st->Gamepad.wButtons, reads, keyless,
+                 InterlockedExchange(&g_kb_reads, 0), p.x, p.z);
+            reads = keyless = 0;
             last = GetTickCount();
         }
     }
