@@ -19,7 +19,6 @@ bool shots_hide_from_game(DWORD user, WORD* buttons);  // xinput proxy: drops ou
 bool camera_game_key(Key& out);
 bool camera_stick_map(float out[4]);  // camera.cpp: while a shot plays, the left stick turn that keeps walking on the game's camera
 bool shots_steady_walk();
-bool shots_walk_smooth_keys();  // Walking row: Steady, smooth keys (test): the movement keys walk through the pad's stick  // the menu's Walking row: steady (walking ignores the shot's view)
 bool camera_player_pos(Vec3* out);  // camera.cpp: the character's feet (false: not in game)  // camera.cpp: the game's camera last frame (false: none yet)
 
 }  // namespace pm
