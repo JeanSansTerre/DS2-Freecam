@@ -218,7 +218,10 @@ static void frame(IDXGISwapChain* sc) {
         bool ok = capture(sc, (int)px, (int)py, cw, ch, rgb);
         snap_captured(ok ? rgb.data() : nullptr, cw, ch);
     }
-    if (!(snap & SNAP_HIDE)) {  // a snap in progress: nothing of ours in the picture
+    if (shots_playing() && !(snap & SNAP_HIDE)) {
+        // A shot is being filmed: nothing of ours in the picture, unless the shot menu is opened.
+        if (shots_menu_open()) shots_draw(px, py, pw, ph);
+    } else if (!(snap & SNAP_HIDE)) {  // a snap in progress: nothing of ours in the picture
         ui_draw(px, py, pw, ph);
         shots_draw(px, py, pw, ph);
         freecam_draw(px, py, pw);
