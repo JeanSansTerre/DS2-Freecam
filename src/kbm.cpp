@@ -52,34 +52,54 @@ static DevKind dev_kind(IDirectInputDevice8W* d) {
     return k;
 }
 
-// ---- steady walking during a shot (see common.h)
-static volatile LONG g_walk_keys;  // bits: 1 W, 2 A, 4 S, 8 D, as last seen by the game's reads
-static const BYTE WALK_DIK[4] = {DIK_W, DIK_A, DIK_S, DIK_D};
-static bool walk_steady() {
+// ---- steady walking during a shot. The game walks relative to the camera we hand it; for the
+// pad, xinput_proxy.cpp turns the left stick back. The keyboard has only 8 directions, so the
+// movement keys (by position: W A S D, Z Q S D on AZERTY) are turned the same way and rounded to
+// the nearest of the 8, with some hysteresis so a direction on a boundary doesn't flicker.
+// (Build-46 sent the keys through the pad's stick instead: the game then switched between the
+// keyboard and the pad every frame, and the character jittered.)
+static const BYTE WALK_DIK[4] = {DIK_W, DIK_A, DIK_S, DIK_D};  // bits 1 W, 2 A, 4 S, 8 D
+static const LONG SECTOR_BITS[8] = {1, 1 | 8, 8, 4 | 8, 4, 4 | 2, 2, 1 | 2};  // 45-degree steps, clockwise from forward
+static LONG g_real_keys;  // the movement keys actually held (data reads)
+static LONG g_told_keys;  // the movement keys the game was told are held (data reads)
+static int g_sector = -1;
+static LONG turned_keys(LONG real) {
     float m[4];
-    return camera_stick_map(m) && xinput_pad_live();  // (no pad read: the keys are left alone)
+    if (!camera_stick_map(m)) {
+        g_sector = -1;
+        return real;
+    }
+    float x = (float)(((real & 8) ? 1 : 0) - ((real & 2) ? 1 : 0)), y = (float)(((real & 1) ? 1 : 0) - ((real & 4) ? 1 : 0));
+    if (x == 0 && y == 0) {
+        g_sector = -1;
+        return 0;
+    }
+    float tx = m[0] * x + m[1] * y, ty = m[2] * x + m[3] * y;
+    float a = atan2f(tx, ty) * 57.29578f;  // 0 forward, 90 right
+    if (a < 0) a += 360;
+    if (g_sector >= 0) {
+        float d = a - g_sector * 45.0f;
+        while (d > 180) d -= 360;
+        while (d < -180) d += 360;
+        if (fabsf(d) < 22.5f + 8.0f) return SECTOR_BITS[g_sector];
+    }
+    g_sector = (int)(a / 45.0f + 0.5f) % 8;
+    return SECTOR_BITS[g_sector];
 }
-bool kbm_walk_vector(float* x, float* y) {
-    LONG k = g_walk_keys;
-    if (!walk_steady()) return false;
-    float fx = (float)(((k & 8) ? 1 : 0) - ((k & 2) ? 1 : 0)), fy = (float)(((k & 1) ? 1 : 0) - ((k & 4) ? 1 : 0));
-    if (fx == 0 && fy == 0) return false;
-    float l = sqrtf(fx * fx + fy * fy);
-    *x = fx / l;
-    *y = fy / l;
-    return true;
+static bool walk_active() {
+    float m[4];
+    return camera_stick_map(m);
 }
 
 static HRESULT state_read(GetStateFn orig, IDirectInputDevice8W* d, DWORD n, LPVOID p) {
     HRESULT r = orig(d, n, p);
-    if (!(g_photo_mode || ui_panel_open()) && SUCCEEDED(r) && p && n >= 256 && walk_steady() && dev_kind(d) == DEV_KB) {
+    if (!(g_photo_mode || ui_panel_open()) && SUCCEEDED(r) && p && n >= 256 && walk_active() && dev_kind(d) == DEV_KB) {
         BYTE* keys = (BYTE*)p;
         LONG bits = 0;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 4; i++)
             if (keys[WALK_DIK[i]] & 0x80) bits |= 1 << i;
-            keys[WALK_DIK[i]] = 0;
-        }
-        g_walk_keys = bits;
+        LONG out = turned_keys(bits);
+        for (int i = 0; i < 4; i++) keys[WALK_DIK[i]] = (out & (1 << i)) ? 0x80 : 0;
         return r;
     }
     if (!(g_photo_mode || ui_panel_open()) || FAILED(r) || !p) return r;
@@ -99,29 +119,42 @@ static HRESULT state_read(GetStateFn orig, IDirectInputDevice8W* d, DWORD n, LPV
     return r;
 }
 static HRESULT data_read(GetDataFn orig, IDirectInputDevice8W* d, DWORD sz, LPDIDEVICEOBJECTDATA p, LPDWORD n, DWORD f) {
+    const DWORD cap = n ? *n : 0;  // room in the game's buffer
     HRESULT r = orig(d, sz, p, n, f);
-    if (!(g_photo_mode || ui_panel_open()) && SUCCEEDED(r) && p && n && *n && sz >= sizeof(DIDEVICEOBJECTDATA) && walk_steady() &&
-        dev_kind(d) == DEV_KB) {
-        // Presses of the movement keys are kept; their releases still go through (harmless if the
-        // game never saw the press, and nothing stays stuck from before the shot).
+    if (SUCCEEDED(r) && p && n && sz >= sizeof(DIDEVICEOBJECTDATA) && dev_kind(d) == DEV_KB) {
+        // The movement keys' events are taken out; then the game gets press and release events
+        // for the turned keys, where they differ from what it was told last.
         DWORD out = 0;
-        LONG bits = g_walk_keys;
         for (DWORD i = 0; i < *n; i++) {
             BYTE* e = (BYTE*)p + (size_t)i * sz;
             const DIDEVICEOBJECTDATA* ev = (const DIDEVICEOBJECTDATA*)e;
             int which = -1;
             for (int k = 0; k < 4; k++)
                 if (ev->dwOfs == WALK_DIK[k]) which = k;
-            bool down = (ev->dwData & 0x80) != 0;
             if (which >= 0) {
-                if (down) bits |= 1 << which;
-                else bits &= ~(1 << which);
-                if (down) continue;
+                if (ev->dwData & 0x80) g_real_keys |= 1 << which;
+                else g_real_keys &= ~(1 << which);
+                continue;
             }
             if (out != i) memmove((BYTE*)p + (size_t)out * sz, e, sz);
             out++;
         }
-        g_walk_keys = bits;
+        if (g_photo_mode || ui_panel_open()) {  // ours: the game gets nothing (what it was told stands)
+            *n = 0;
+            return r;
+        }
+        LONG want = walk_active() ? turned_keys(g_real_keys) : g_real_keys;
+        for (int k = 0; k < 4 && out < cap; k++) {
+            LONG bit = 1 << k;
+            if ((want & bit) == (g_told_keys & bit)) continue;
+            DIDEVICEOBJECTDATA* ev = (DIDEVICEOBJECTDATA*)((BYTE*)p + (size_t)out * sz);
+            memset(ev, 0, sz);
+            ev->dwOfs = WALK_DIK[k];
+            ev->dwData = (want & bit) ? 0x80 : 0;
+            ev->dwTimeStamp = GetTickCount();
+            g_told_keys ^= bit;
+            out++;
+        }
         *n = out;
         return r;
     }

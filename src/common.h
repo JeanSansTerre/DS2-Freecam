@@ -39,11 +39,6 @@ void kbm_init();   // hooks the game's DirectInput keyboard and mouse reads
 void kbm_poll(Pad& pad, WORD prev_buttons, float dt);
 bool kbm_last_used();  // the last input was keyboard or mouse (the hints show keys), else the pad
 void kbm_pad_used();
-// While a shot plays with steady walking, the movement keys (by position: W A S D, Z Q S D on
-// AZERTY) are kept from the game and walk through the pad's left stick instead, so they can be
-// turned like the stick. kbm.cpp fills it, the XInput filter reads it.
-bool kbm_walk_vector(float* x, float* y);  // the keys' direction (x right, y forward); false: none
-bool xinput_pad_live();                     // the game read a connected pad in the last half second
 // Key positions (scan codes) of the QWERTY letters used, and their letter in the current layout.
 enum { SC_Q = 0x10, SC_W = 0x11, SC_E = 0x12, SC_R = 0x13, SC_A = 0x1E, SC_S = 0x1F, SC_D = 0x20, SC_H = 0x23, SC_N = 0x31 };
 UINT key_at(UINT sc);
