@@ -47,6 +47,7 @@ static DWORD WINAPI init_thread(void*) {
     hide_init();
     npc_init();
     npcpose_init();
+    spot_init();
     kbm_init();
     g_on = true;
     if (!g_early) {

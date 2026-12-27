@@ -89,6 +89,11 @@ const char* npc_short_name(int id);        // by ChrParam id; null: not one we k
 uint8_t* npc_near(uint8_t* player, float reach, int* id);  // game thread: the nearest character, NPCs first
 bool npc_present(uint8_t* chr);            // game thread: still in the world
 
+// spot.cpp: the character walks or runs on the spot while a shot plays (the shot menu's Walking row)
+void spot_init();        // after pose_init
+bool spot_available();   // the game's functions were found
+bool spot_on();          // it is now: the player gets no root motion (game thread)
+
 // npcpose.cpp: an NPC's pose and idle movement on the player, recorded once and kept (Pose tab)
 void npcpose_init();
 void npcpose_frame(float dt);  // render thread, each frame

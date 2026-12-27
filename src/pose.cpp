@@ -12,7 +12,8 @@
 //   (CLIPS, below).
 // - While a pose is on, the player gets no root motion: MorphemeMotionCtrl's
 //   trajectoryDeltaPos/Quat(this, out) are hooked to return none. (A held network would
-//   otherwise repeat its last step every frame, and she slides away.)
+//   otherwise repeat its last step every frame, and she slides away.) The same while she walks on
+//   the spot (spot.cpp).
 // - PlayerCtrl+0xB8 is the character's action state; ChrEventActionMotionCtrl reads it
 //   each frame: +0x730 the gesture category, sent with the Gesture request when flag 0x2000
 //   of the u64 at +0x4C0 is set (the game clears it); +0x2A4 the event action category,
@@ -374,12 +375,12 @@ typedef float*(__fastcall* DeltaFn)(void* self, float* out);
 static DeltaFn o_delta_pos, o_delta_quat;
 static float* __fastcall hk_delta_pos(void* self, float* out) {
     float* r = o_delta_pos(self, out);
-    if (g_pin && self == g_player_motion) out[0] = out[1] = out[2] = out[3] = 0;
+    if ((g_pin || spot_on()) && self == g_player_motion) out[0] = out[1] = out[2] = out[3] = 0;
     return r;
 }
 static float* __fastcall hk_delta_quat(void* self, float* out) {
     float* r = o_delta_quat(self, out);
-    if (g_pin && self == g_player_motion) {
+    if ((g_pin || spot_on()) && self == g_player_motion) {
         out[0] = out[1] = out[2] = 0;
         out[3] = 1;
     }
