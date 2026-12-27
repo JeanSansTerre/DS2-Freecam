@@ -1,0 +1,101 @@
+# DS2 Freecam
+
+A free camera and travelling-shot tool for Dark Souls II: Scholar of the First Sin
+(and later the original Dark Souls II). Offline use only.
+
+Based on [DS2 Photo Mode](https://github.com/reeleese/DS2-Photo-Mode) by reeleese
+(Apache-2.0); see `NOTICE.txt`. The world-freeze hook location comes from
+[SilkySouls2](https://github.com/borgCode/SilkySouls2) by borgCode (MIT).
+
+## Install and update
+
+1. From the [latest release](../../releases/latest), download `DS2Freecam-Update.exe` and put it in
+   the game's `Game` folder, next to `DarkSoulsII.exe`
+   (usually `C:\Program Files (x86)\Steam\steamapps\common\Dark Souls II Scholar of the First Sin\Game`).
+2. Run it. The first time, make a key ([how](docs/github-key.md)), paste it, press **Save key**.
+3. Press **Update**. It installs `xinput1_3.dll` (the mod) next to the game. Press Update again
+   whenever there's a new build; it also updates itself. If the game is open, restart it afterwards.
+
+**The mod is on while this window is open** (minimised is fine) and off when it's closed. That also works
+while the game is running: open it and the mod starts within a second or so (up to half a minute if the game
+has only just started); close it and the game is back to normal, with the world running, the normal camera and
+all its buttons. With the window closed the DLL in the game folder only passes the controller on. If the app
+is killed or the PC shuts down, the mod is off too.
+
+To remove the mod for good, delete `xinput1_3.dll` from the game folder.
+
+## Using it (Scholar 1.03)
+
+The app's window lists all the controls. That list is `updater/controls.h`: change it there with any shortcut.
+
+**F11**, or **L3+R3** on the controller, cycles the camera:
+
+1. World frozen, free camera. It has its own speed setting and flies through walls.
+2. Camera locked where you left it, game running, so you can play in front of it.
+3. Back to the normal camera.
+
+The freeze is the game's own (the one it uses while waiting for a piece of map to load), so no other
+mod is needed. A loading screen always goes back to the normal camera.
+
+Free camera on the controller: sticks move and look, RT/LT go up and down as the camera sees it, hold B to go faster,
+A puts the camera back on the character. While the world is frozen, each press of Y (N on the keyboard) moves it
+on by one frame; hold it for about ten frames a second. L3+A opens and closes the settings panel in every camera
+mode, also while the game runs; RB/LB switch tabs and the D-pad picks and changes a row. X (Delete
+on the keyboard) puts the selected row back to its default (no pose, 0, Off, or the game's own camera); held, the whole tab. With the game running
+the character stands still until you close it. Poses need the game running to start. A pose stays on in the
+locked and the frozen camera, and ends when you're back in the normal camera with the panel closed.
+On the keyboard: ZQSD (WASD) and the mouse, E/Q (E/A on AZERTY) go up and down, Space/Ctrl faster and
+slower, R to reset, H for the settings panel (Tab and the arrows work it).
+
+**L3+LB** (hold L3, then press LB), **F3**, or "Hide character" in the settings' Misc tab hides your character with
+armour, weapons and shadow, in every camera mode, and brings them back. Only the picture changes: the character is
+still there, so the area around stays loaded, and enemies can still see and hit it. It stays hidden through loading
+screens, and is back when the game restarts.
+
+**Play as nearest NPC** (Misc tab, a first version, not yet tried in game) lets you walk as an NPC standing within
+15 m: the left stick walks and B runs, as the camera on screen sees it (ZQSD and Space on the keyboard). Your own
+character is hidden and brought along, so the camera and the area follow. There are no attacks. While you play as
+them neither of you can be hurt, and nobody else thinks or moves on their own. Turn it off and you both go back to
+where you stood. They can go 80 m from their place. It works with NPCs who have a body of their own (Lucatiel, Pate,
+Lenigrast, Chloanne, Gilligan...), not with those made like a player character (Carhillion, the Forlorn...). Back up
+your save first, and don't use it together with DebugManager's Switch.
+
+**NPC pose** (Pose tab, a first version, not yet tried in game) puts an NPC's own pose and idle movement on your
+character. Stand within 8 m of them with the game running, go down to "Record nearest NPC" and press right: it
+records for 12 seconds (press again to stop sooner). Your character takes the pose straight away, and it stays in the "NPC pose" row
+from then on, in any map, also after the game restarts. Frame and Freeze work on it as on the other poses. Only the
+body is copied, not the wall or chair they lean or sit on. Recording the same pose again replaces it, another pose of
+the same NPC gets a number. The recordings are files in `%LOCALAPPDATA%\ds2-freecam\npc-poses`: delete one there to
+drop it from the list.
+
+The Camera tab sets the move speed and the turn speed (stick and mouse). Both are remembered, also after
+closing the game.
+
+**Depth blur** in the Misc tab turns off the game's depth of field, the blur on things nearer or further than what
+the game's camera focuses on. It works in every camera mode and is remembered too. On means as the game's own
+graphics option has it.
+
+[DebugManager](docs/debugmanager.md) can still be installed. L3+Y is its shortcut; L3+R3 (its debug dash) and F11 are ours.
+
+The log is in `%LOCALAPPDATA%\ds2-freecam\photo-mode.log`. Send it along when something goes wrong.
+
+## Plan
+
+1. Runs alongside DebugManager, with automatic builds and the one-button updater. (now)
+2. Travelling shots. Keyboard: F5 sets A and F6 sets B from the current camera, F7 plays once
+   and goes back to the normal view, F8 loops until pressed again, F9 opens the menu. Pad: hold
+   R3, then D-pad left sets A, right sets B, up plays once (or stops), down opens the menu; the
+   menu's "Play looping" row loops. R3 alone still locks on, when you let go of it. Shots play in
+   any camera mode, including while you control your character. The menu's Type row picks the
+   shot: Straight A to B; Curve A to B (Curve sideways and Curve up/down: how far it bows left or right, and up or down);
+   Orbit me (starts at A and circles your character, following you; no B needed); Orbit point B
+   (starts at A and circles B: put the camera on the thing to circle and set B). Orbits have a
+   turn (45 to 720 degrees) and a direction; they always look at the centre. While a shot plays you can keep playing: the menu's Walking row
+   (Steady, the default) keeps the left stick walking on the game's own camera, so the shot's
+   moving view doesn't turn your character; Follows the shot walks relative to the shot's view.
+3. Saved shots, grouped by map: list, replay, rename, delete.
+
+## Building
+
+Every push to `main` builds on GitHub Actions and publishes a `build-N` release. Locally, on Linux:
+`./build.sh` (needs bash and [uv](https://docs.astral.sh/uv/)), `tests/run.sh` for the maths checks.

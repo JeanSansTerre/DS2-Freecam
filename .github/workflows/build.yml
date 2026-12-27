@@ -1,0 +1,41 @@
+name: build
+# Every push to main builds the mod and the updater and publishes them as a new GitHub release
+# named build-N (N counts up from 45, after the builds made before this repository).
+# DS2Freecam-Update.exe installs the latest one.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Build number
+        run: echo "BUILD=build-$((GITHUB_RUN_NUMBER + 44))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.8.0"
+      - name: Native tests
+        run: bash tests/run.sh
+      - name: Build
+        run: |
+          mkdir -p dist
+          FC_VERSION="$BUILD" RELEASE_OUT="$PWD/dist" bash build.sh
+          cd dist
+          sha256sum xinput1_3.dll DS2Freecam-Update.exe ds2-freecam-licenses.txt | tee SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$BUILD" --title "$BUILD" --target "$GITHUB_SHA" --latest \
+            --notes "$(git log -1 --format='%s%n%n%b' | grep -v '^Co-Authored-By\|^Claude-Session')" \
+            dist/xinput1_3.dll dist/DS2Freecam-Update.exe dist/ds2-freecam-licenses.txt dist/SHA256SUMS
