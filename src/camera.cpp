@@ -155,6 +155,7 @@ void camera_set_flight(int f) {
 static SRWLOCK g_stick_lock = SRWLOCK_INIT;
 static float g_stick_map[4];  // [0] [1] / [2] [3]: x' = m0 x + m1 y, y' = m2 x + m3 y
 static bool g_stick_valid;
+static float g_walk_basis[8];  // level right and forward: the start's game camera, then the shot's (x, z each)
 static void set_stick_map(const Mat4& game, const Mat4& shot) {
     auto flat = [](const float* r, float& x, float& z) {
         x = r[0];
@@ -170,6 +171,8 @@ static void set_stick_map(const Mat4& game, const Mat4& shot) {
     AcquireSRWLockExclusive(&g_stick_lock);
     g_stick_valid = ok;
     if (ok) {
+        g_walk_basis[0] = grx; g_walk_basis[1] = grz; g_walk_basis[2] = gfx; g_walk_basis[3] = gfz;
+        g_walk_basis[4] = srx; g_walk_basis[5] = srz; g_walk_basis[6] = sfx; g_walk_basis[7] = sfz;
         // World direction W = x * game_right + y * game_forward; x' = W . shot_right, y' = W . shot_forward.
         g_stick_map[0] = grx * srx + grz * srz;
         g_stick_map[1] = gfx * srx + gfz * srz;
@@ -183,7 +186,23 @@ static void clear_stick_map() {
     g_stick_valid = false;
     ReleaseSRWLockExclusive(&g_stick_lock);
 }
+// Where the game's pad reader can be hooked (spot.cpp), the walking direction is turned there, in
+// the world, for the stick and the keys alike; the stick and keys are then left as they are.
+bool camera_walk_turn(float* x, float* z) {
+    AcquireSRWLockShared(&g_stick_lock);
+    bool ok = g_stick_valid;
+    if (ok) {
+        const float* b = g_walk_basis;
+        // The game turned the input by the shot's view: back into the input, then out by the start's view.
+        float sx = *x * b[4] + *z * b[5], sy = *x * b[6] + *z * b[7];
+        *x = sx * b[0] + sy * b[2];
+        *z = sx * b[1] + sy * b[3];
+    }
+    ReleaseSRWLockShared(&g_stick_lock);
+    return ok;
+}
 bool camera_stick_map(float out[4]) {
+    if (spot_available()) return false;  // turned in the game's pad reader instead
     AcquireSRWLockShared(&g_stick_lock);
     bool ok = g_stick_valid;
     if (ok) memcpy(out, g_stick_map, sizeof g_stick_map);

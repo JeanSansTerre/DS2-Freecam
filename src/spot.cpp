@@ -58,6 +58,16 @@ static uintptr_t __fastcall hk_pad(uint8_t* self, float* dt) {
     // (A pose, or playing as an NPC, has the character already.)
     if (!mod_on() || !shots_on_spot(&pace) || !freecam_in_world() || npc_on() || pose_selected() || npcpose_selected()) {
         stop();
+        // Steady walking during a shot: the game turned the stick or keys by the shot's moving view;
+        // turn the result to the view the shot started from (camera.cpp), so the path stays straight.
+        if (mod_on() && shots_steady_walk() && !npc_on()) {
+            float* w = (float*)(self + 0x40);
+            float x = w[0], z = w[2];
+            if ((x != 0 || z != 0) && camera_walk_turn(&x, &z)) {
+                w[0] = x;
+                w[2] = z;
+            }
+        }
         return r;
     }
     if (!g_on) {
