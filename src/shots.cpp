@@ -153,6 +153,7 @@ static void play_toggle(bool loop) {
         return;
     }
     g_playing = true;
+    g_menu = false;  // out of the picture (it can be opened again during the shot)
     g_loop = loop;
     g_t = 0;
     g_pan_yaw = g_pan_pitch = 0;
