@@ -12,9 +12,10 @@ Based on [DS2 Photo Mode](https://github.com/reeleese/DS2-Photo-Mode) by reelees
 1. From the [latest release](../../releases/latest), download `DS2Freecam-Update.exe` and put it in
    the game's `Game` folder, next to `DarkSoulsII.exe`
    (usually `C:\Program Files (x86)\Steam\steamapps\common\Dark Souls II Scholar of the First Sin\Game`).
-2. Run it. The first time, make a key ([how](docs/github-key.md)), paste it, press **Save key**.
-3. Press **Update**. It installs `xinput1_3.dll` (the mod) next to the game. Press Update again
+2. Run it and press **Update**. It installs `xinput1_3.dll` (the mod) next to the game. Press Update again
    whenever there's a new build; it also updates itself. If the game is open, restart it afterwards.
+3. **Launch Dark Souls II** starts the game through Steam. **Show controls** opens the list of all shortcuts, and
+   the app remembers whether you left it open.
 
 **The mod is on while this window is open** (minimised is fine) and off when it's closed. That also works
 while the game is running: open it and the mod starts within a second or so (up to half a minute if the game
@@ -26,7 +27,7 @@ To remove the mod for good, delete `xinput1_3.dll` from the game folder.
 
 ## Using it (Scholar 1.03)
 
-The app's window lists all the controls. That list is `updater/controls.h`: change it there with any shortcut.
+The app lists all the controls (**Show controls**). That list is `updater/controls.h`: change it there with any shortcut.
 
 **F11**, or **L3+R3** on the controller, cycles the camera:
 

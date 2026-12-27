@@ -1,7 +1,8 @@
-// DS2 Freecam updater: a small window that installs the newest build of the mod.
+// The DS2 Freecam app: a small window, in the look of the in-game panels (src/ui.cpp), that turns
+// the mod on, starts the game, installs the newest build and lists the controls.
 //
 // Put DS2Freecam-Update.exe in the game folder, next to DarkSoulsII.exe. The Update button asks
-// GitHub for the latest release of the (private) DS2-Freecam repository, downloads its files and
+// GitHub for the latest release of the (public) DS2-Freecam repository, downloads its files and
 // puts them beside itself. A file the game has open is renamed out of the way first (Windows
 // allows renaming a loaded DLL), so updating works even with the game running; the new build
 // is used the next time the game starts.
@@ -9,10 +10,6 @@
 // The mod is on while this window is open. It holds a named mutex that the mod's DLL looks for
 // (src/dllmain.cpp), also while the game runs. Windows drops the mutex when this program ends,
 // whatever ended it, so the mod can't stay on by accident. Minimised counts as open.
-//
-// The repository is private, so GitHub wants a key: a fine-grained personal access token with
-// read-only access to that repository's contents. It is pasted once and kept in
-// %LOCALAPPDATA%\ds2-freecam\github-key.bin, encrypted for this Windows user (DPAPI).
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
 #define UNICODE
@@ -22,27 +19,28 @@
 #endif
 #include <windows.h>
 #include <winhttp.h>
-#include <wincrypt.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #include <string>
 #include <vector>
 #include "controls.h"
+#include "uifont.h"
 
 #ifndef FC_VERSION
 #define FC_VERSION "dev"
 #endif
 
-static const wchar_t* OWNER_REPO = L"/repos/JeanSansTerre/DS2-Freecam/releases/latest";
+static const wchar_t* RELEASES = L"https://github.com/JeanSansTerre/DS2-Freecam/releases/";
 static const wchar_t* UA = L"DS2Freecam-Updater";
-// Files of a release that are installed; anything else in the release is ignored.
+// The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_KEY = 101, ID_SAVE, ID_UPDATE, ID_HELP, ID_STATUS, ID_STATE, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_key, g_save, g_update, g_status, g_state;
+static HWND g_wnd, g_launch, g_update, g_controls;
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -82,25 +80,6 @@ static bool write_file(const std::wstring& path, const std::string& data) {
     return ok;
 }
 
-// ---- the key, encrypted for this Windows user
-static std::wstring key_path() { return g_data + L"github-key.bin"; }
-static bool save_key(const std::string& key) {
-    DATA_BLOB in{(DWORD)key.size(), (BYTE*)key.data()}, out{};
-    if (!CryptProtectData(&in, L"DS2 Freecam GitHub key", nullptr, nullptr, nullptr, 0, &out)) return false;
-    bool ok = write_file(key_path(), std::string((char*)out.pbData, out.cbData));
-    LocalFree(out.pbData);
-    return ok;
-}
-static std::string load_key() {
-    std::string blob;
-    if (!read_file(key_path(), blob) || blob.empty()) return "";
-    DATA_BLOB in{(DWORD)blob.size(), (BYTE*)blob.data()}, out{};
-    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, 0, &out)) return "";
-    std::string key((char*)out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    return key;
-}
-
 // ---- HTTPS
 struct Resp {
     DWORD code = 0;
@@ -109,7 +88,7 @@ struct Resp {
     std::wstring error;
 };
 
-static Resp https_get(const std::wstring& url, const std::wstring& headers, bool follow) {
+static Resp https_get(const std::wstring& url, bool follow) {
     Resp r;
     URL_COMPONENTS uc{sizeof uc};
     wchar_t host[256], path[4096];
@@ -129,8 +108,7 @@ static Resp https_get(const std::wstring& url, const std::wstring& headers, bool
         DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(q, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
     }
-    if (!WinHttpSendRequest(q, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
-                            headers.empty() ? 0 : (DWORD)-1, nullptr, 0, 0, 0) ||
+    if (!WinHttpSendRequest(q, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) ||
         !WinHttpReceiveResponse(q, nullptr)) {
         r.error = L"no answer from " + std::wstring(host) + L" (is the internet connected?)";
         goto done;
@@ -157,38 +135,6 @@ done:
     return r;
 }
 
-// ---- just enough JSON for a GitHub release
-static std::string json_str_after(const std::string& j, size_t from, const char* key, size_t* at = nullptr) {
-    std::string k = std::string("\"") + key + "\":";
-    size_t p = j.find(k, from);
-    if (p == std::string::npos) return "";
-    p += k.size();
-    while (p < j.size() && j[p] == ' ') p++;
-    if (p >= j.size() || j[p] != '"') return "";
-    size_t e = j.find('"', p + 1);
-    if (e == std::string::npos) return "";
-    if (at) *at = e;
-    return j.substr(p + 1, e - p - 1);
-}
-
-struct Asset { std::string name, api_url; };
-
-static std::vector<Asset> assets_of(const std::string& j) {
-    std::vector<Asset> out;
-    size_t p = j.find("\"assets\":");
-    while (p != std::string::npos) {
-        size_t at;
-        std::string url = json_str_after(j, p, "url", &at);
-        if (url.empty()) break;
-        p = at;
-        if (url.find("/releases/assets/") == std::string::npos) continue;  // e.g. the uploader's url
-        std::string name = json_str_after(j, at, "name", &at);
-        out.push_back({name, url});
-        p = at;
-    }
-    return out;
-}
-
 // ---- on while this is open
 static bool exists(const wchar_t* name) { return GetFileAttributesW((g_dir + name).c_str()) != INVALID_FILE_ATTRIBUTES; }
 static bool g_signal;
@@ -208,10 +154,24 @@ static void undo_turned_off() {
     else if (exists(DLL_OFF)) MoveFileExW((g_dir + DLL_OFF).c_str(), (g_dir + DLL).c_str(), 0);
 }
 
-static void show_state() {
-    SetWindowTextW(g_state, !exists(DLL) ? L"DS2 Freecam isn't installed yet: press Update."
-                            : !g_signal  ? L"Something went wrong: DS2 Freecam is off. Close this window and open it again."
-                                         : L"DS2 Freecam is ON while this window is open (minimised is fine). Close it to turn it off.");
+static const wchar_t* GAME = L"DarkSoulsII.exe";
+
+static bool game_running() {
+    HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof e;
+    bool found = false;
+    for (BOOL ok = Process32FirstW(h, &e); ok && !found; ok = Process32NextW(h, &e)) found = !lstrcmpiW(e.szExeFile, GAME);
+    CloseHandle(h);
+    return found;
+}
+
+// Through Steam, as from its library (335300 is Scholar of the First Sin); without Steam's link, the exe itself.
+static bool launch_game() {
+    if ((INT_PTR)ShellExecuteW(g_wnd, L"open", L"steam://rungameid/335300", nullptr, nullptr, SW_SHOWNORMAL) > 32) return true;
+    return exists(GAME) &&
+           (INT_PTR)ShellExecuteW(g_wnd, L"open", (g_dir + GAME).c_str(), nullptr, g_dir.c_str(), SW_SHOWNORMAL) > 32;
 }
 
 // ---- installing a file beside us
@@ -246,49 +206,45 @@ static std::wstring installed_version() {
     return widen(v);
 }
 
-static DWORD WINAPI update_thread(void*) {
-    std::string key = load_key();
-    if (key.empty()) { status(L"Paste your GitHub key above and press Save key first."); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
-    std::wstring auth = L"Authorization: Bearer " + widen(key) + L"\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
-
+// The newest build's name and its files, by their public addresses (GitHub's API would do too, but
+// it only answers so many questions an hour). What to tell the user goes in say.
+static void update(std::wstring& say) {
     status(L"Asking GitHub for the newest build...");
-    Resp r = https_get(std::wstring(L"https://api.github.com") + OWNER_REPO,
-                       auth + L"Accept: application/vnd.github+json\r\n", true);
-    if (!r.error.empty()) { status(L"Failed: " + r.error); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
-    if (r.code == 401) { status(L"GitHub refused the key (wrong or expired). Paste a new one and press Save key."); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
-    if (r.code == 404) { status(L"No build found. Either nothing is published yet, or the key can't read the DS2-Freecam repository."); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
-    if (r.code != 200) { status(L"GitHub answered " + std::to_wstring(r.code) + L". Try again in a minute."); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
+    // releases/latest sends us on to releases/tag/build-N.
+    Resp r = https_get(std::wstring(RELEASES) + L"latest", false);
+    if (!r.error.empty()) { say = L"Failed: " + r.error; return; }
+    const std::wstring mark = L"/releases/tag/";
+    const size_t at = r.location.find(mark);
+    if (at == std::wstring::npos) {
+        say = r.code == 302 || r.code == 404 ? L"No build is published on GitHub."
+                                             : L"GitHub answered " + std::to_wstring(r.code) + L". Try again in a minute.";
+        return;
+    }
+    const std::wstring tag = r.location.substr(at + mark.size());
+    if (tag == installed_version() && exists(DLL)) { say = L"You already have the newest build, " + tag + L"."; return; }
 
-    std::wstring tag = widen(json_str_after(r.body, 0, "tag_name"));
-    std::vector<Asset> assets = assets_of(r.body);
-    if (tag == installed_version() && exists(DLL)) {
-        status(L"You already have the newest build, " + tag + L".");
-        PostMessageW(g_wnd, WM_DONE, 0, 0);
-        return 0;
-    }
-    int installed = 0;
-    for (const Asset& a : assets) {
-        bool want = false;
-        for (const char* w : WANTED) want |= a.name == w;
-        if (!want) continue;
-        status(L"Downloading " + widen(a.name) + L"...");
-        // The asset API answers with a redirect to a signed download address, which must be
-        // fetched without our key.
-        Resp d = https_get(widen(a.api_url), auth + L"Accept: application/octet-stream\r\n", false);
-        if (d.error.empty() && (d.code == 301 || d.code == 302 || d.code == 307) && !d.location.empty())
-            d = https_get(d.location, L"", true);
+    std::vector<std::string> files;  // all of them first, so a failed download changes nothing
+    for (const char* name : WANTED) {
+        status(L"Downloading " + tag + L": " + widen(name) + L"...");
+        Resp d = https_get(std::wstring(RELEASES) + L"download/" + tag + L"/" + widen(name), true);
         if (!d.error.empty() || d.code != 200 || d.body.empty()) {
-            status(L"Failed to download " + widen(a.name) + (d.error.empty() ? L" (code " + std::to_wstring(d.code) + L")" : L": " + d.error));
-            PostMessageW(g_wnd, WM_DONE, 0, 0);
-            return 0;
+            say = L"Failed to download " + widen(name) + (d.error.empty() ? L" (code " + std::to_wstring(d.code) + L")" : L": " + d.error);
+            return;
         }
-        std::wstring err;
-        if (!install(widen(a.name), d.body, err)) { status(L"Failed: " + err); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
-        installed++;
+        files.push_back(d.body);
     }
-    if (!installed) { status(L"The newest build, " + tag + L", has no files to install."); PostMessageW(g_wnd, WM_DONE, 0, 0); return 0; }
+    for (size_t i = 0; i < files.size(); i++) {
+        std::wstring err;
+        if (!install(widen(WANTED[i]), files[i], err)) { say = L"Failed: " + err; return; }
+    }
     write_file(g_dir + L"ds2-freecam-version.txt", narrow(tag) + "\n");
-    status(L"Installed " + tag + L". To use it, close this window and open it again, and restart the game if it's running.");
+    say = L"Installed " + tag + L". Close this window and open it again to use it, and restart the game if it's running.";
+}
+
+static DWORD WINAPI update_thread(void*) {
+    std::wstring say;
+    update(say);
+    status(say);
     PostMessageW(g_wnd, WM_DONE, 0, 0);
     return 0;
 }
@@ -309,20 +265,37 @@ static void remove_old_copies() {
     }
 }
 
-static void show_start_status() {
-    std::wstring s = L"Installed build: " + installed_version() + L".";
-    if (GetFileAttributesW((g_dir + L"DarkSoulsII.exe").c_str()) == INVALID_FILE_ATTRIBUTES)
-        s += L"\r\nWarning: DarkSoulsII.exe isn't in this folder. Put this updater in the game's Game folder.";
-    if (load_key().empty()) s += L"\r\nFirst time: make a GitHub key (How to make a key), paste it above and press Save key.";
-    SetWindowTextW(g_status, s.c_str());
-}
+// ---- the window. Drawn by hand in the in-game panel's colours (src/ui.cpp, src/overlay.cpp) and font.
+static const COLORREF BG = RGB(13, 13, 18), TEXT = RGB(236, 230, 214), DIM = RGB(170, 162, 145), ACCENT = RGB(222, 178, 92);
+static const COLORREF SEL = RGB(62, 52, 35);     // the panel's selected row: ACCENT at 60/255 over BG
+static const COLORREF HOT = RGB(94, 77, 47), DOWN = RGB(45, 39, 29), LINE = RGB(51, 51, 55);
 
-// ---- the list of controls (controls.h), drawn straight onto the window: the first sections under
-// the buttons, the rest in a second column. Sized by measuring the text, so any font fits.
-struct Text { RECT rc; std::wstring s; bool head; };
-static std::vector<Text> g_texts;
-static HFONT g_font, g_bold;
-static const int MARGIN = 12, LEFT_W = 520, LEFT_TOP = 270;  // the buttons and status above the list
+struct Text { RECT rc; std::wstring s; COLORREF color; };
+static std::vector<Text> g_texts;    // the controls list, laid out
+static HFONT g_font, g_big;
+static HBRUSH g_bg;
+static int g_dpi = 96;
+static bool g_open;                  // the controls list is showing
+static HWND g_hot;                   // the button under the mouse
+static ULONGLONG g_launched;         // when Launch was pressed, until the game is there
+static bool g_running, g_updating;
+static std::wstring g_note;          // the line under the buttons
+
+static int px(int v) { return MulDiv(v, g_dpi, 96); }
+static const int MARGIN = 20, LEFT_W = 440, BUTTON_TOP = 92, BIG_H = 46, SMALL_H = 34, GAP = 10;
+static const int NOTE_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
+
+static std::wstring settings_path() { return g_data + L"app.txt"; }
+static void load_settings() {
+    std::string s;
+    g_open = read_file(settings_path(), s) && s.find("controls=1") != std::string::npos;
+}
+static void save_settings() { write_file(settings_path(), g_open ? "controls=1\n" : "controls=0\n"); }
+
+static void note(const std::wstring& s) {
+    g_note = s;
+    InvalidateRect(g_wnd, nullptr, FALSE);
+}
 
 static std::wstring key_names(const wchar_t* s) {  // "~W" is the letter on the key where QWERTY has W
     std::wstring out;
@@ -343,8 +316,10 @@ static std::wstring key_names(const wchar_t* s) {  // "~W" is the letter on the 
     return out;
 }
 
-static SIZE layout_controls() {  // fills g_texts; the client size the window needs
-    const int N = sizeof CONTROLS / sizeof CONTROLS[0], GAP = 20;
+// The list of controls (controls.h): the first sections under the buttons, the rest in a second
+// column. Sized by measuring the text, so any font fits. Fills g_texts; gives the client size.
+static SIZE layout_controls() {
+    const int N = sizeof CONTROLS / sizeof CONTROLS[0], gap = px(20), margin = px(MARGIN), top = px(LIST_TOP);
     HDC dc = GetDC(g_wnd);
     HGDIOBJ was = SelectObject(dc, g_font);
     int w[3] = {}, line = 0;
@@ -360,9 +335,10 @@ static SIZE layout_controls() {  // fills g_texts; the client size the window ne
     }
     SelectObject(dc, was);
     ReleaseDC(g_wnd, dc);
-    line += 3;
-    const int width = w[0] + w[1] + w[2] + 2 * GAP;
-    const int right = MARGIN + (width > LEFT_W ? width : LEFT_W) + 2 * MARGIN;
+    line += px(3);
+    int width = w[0] + w[1] + w[2] + 2 * gap;
+    if (width < px(LEFT_W)) width = px(LEFT_W);
+    const int right = margin + width + 2 * margin;
 
     auto height = [&](int from, int to) {
         int h = 0;
@@ -372,72 +348,183 @@ static SIZE layout_controls() {  // fills g_texts; the client size the window ne
     int split = N, best = 1 << 30;  // the section that starts the second column: where the window is lowest
     for (int i = 0; i < N; i++) {
         if (CONTROLS[i].pad) continue;
-        int l = LEFT_TOP + height(0, i), r = MARGIN + height(i, N);
+        int l = top + height(0, i), r = margin + height(i, N);
         if ((l > r ? l : r) < best) best = l > r ? l : r, split = i;
     }
     g_texts.clear();
-    int x = MARGIN, y = LEFT_TOP;
+    int x = margin, y = top;
     for (int i = 0; i < N; i++) {
         const Control& c = CONTROLS[i];
-        if (i == split) x = right, y = MARGIN;
+        if (i == split) x = right, y = margin;
         if (!c.pad) {
             if (i && i != split) y += line / 2;
-            g_texts.push_back({{x, y, x + width, y + line}, c.what, true});
+            g_texts.push_back({{x, y, x + width, y + line}, c.what, ACCENT});
         } else {
             const std::wstring cell[3] = {c.what, c.pad, key_names(c.keys)};
-            for (int k = 0, cx = x; k < 3; cx += w[k++] + GAP) g_texts.push_back({{cx, y, cx + w[k] + 2, y + line}, cell[k], false});
+            static const COLORREF COLORS[3] = {DIM, TEXT, TEXT};
+            for (int k = 0, cx = x; k < 3; cx += w[k++] + gap) g_texts.push_back({{cx, y, cx + w[k] + 2, y + line}, cell[k], COLORS[k]});
         }
         y += line;
     }
-    return SIZE{right + width + MARGIN, best + MARGIN};
+    return SIZE{right + width + margin, best + margin};
+}
+
+// Sizes the window for what it shows, inside the screen; centred the first time, then from where it is.
+static void fit_window(bool centre) {
+    SIZE size{px(2 * MARGIN + LEFT_W), px(NOTE_TOP + NOTE_H)};
+    if (g_open) size = layout_controls();
+    RECT rc{0, 0, size.cx, size.cy}, at{};
+    AdjustWindowRect(&rc, (DWORD)GetWindowLongPtrW(g_wnd, GWL_STYLE), FALSE);
+    const int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
+    MONITORINFO mi{};
+    mi.cbSize = sizeof mi;
+    RECT area{0, 0, ww, wh};  // the screen without the taskbar
+    if (GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi)) area = mi.rcWork;
+    GetWindowRect(g_wnd, &at);
+    int x = at.left, y = at.top;
+    if (centre) x = area.left + (area.right - area.left - ww) / 2, y = area.top + (area.bottom - area.top - wh) / 2;
+    if (x + ww > area.right) x = area.right - ww;
+    if (y + wh > area.bottom) y = area.bottom - wh;
+    if (x < area.left) x = area.left;
+    if (y < area.top) y = area.top;
+    SetWindowPos(g_wnd, nullptr, x, y, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(g_wnd, nullptr, FALSE);
+}
+
+static void set_button(HWND b, const wchar_t* text, bool on) {
+    wchar_t now[64];
+    GetWindowTextW(b, now, 64);
+    if (lstrcmpW(now, text)) SetWindowTextW(b, text);
+    if (!!IsWindowEnabled(b) != on) EnableWindow(b, on);
+}
+static void refresh_buttons() {
+    g_running = game_running();
+    if (g_running || GetTickCount64() - g_launched > 60000) g_launched = 0;
+    set_button(g_launch, g_running ? L"Dark Souls II is running" : g_launched ? L"Starting..." : L"Launch Dark Souls II",
+               !g_running && !g_launched);
+    set_button(g_update, g_updating ? L"Updating..." : L"Update", !g_updating);
+    set_button(g_controls, g_open ? L"Hide controls" : L"Show controls", true);
+}
+
+static void show_start_note() {
+    if (!exists(GAME)) note(L"DarkSoulsII.exe isn't in this folder. Move this app to the game's Game folder.");
+    else if (!exists(DLL)) note(L"Press Update to install DS2 Freecam.");
+}
+
+static void draw_text(HDC dc, HFONT f, COLORREF c, const std::wstring& s, RECT rc, UINT how) {
+    SelectObject(dc, f);
+    SetTextColor(dc, c);
+    DrawTextW(dc, s.c_str(), -1, &rc, how | DT_NOPREFIX);
+}
+static void draw_box(HDC dc, const RECT& rc, COLORREF fill, COLORREF edge, int round) {
+    HBRUSH b = CreateSolidBrush(fill);
+    HPEN p = CreatePen(PS_SOLID, 1, edge);
+    HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, p);
+    RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, round, round);
+    SelectObject(dc, ob);
+    SelectObject(dc, op);
+    DeleteObject(b);
+    DeleteObject(p);
 }
 
 static void paint(HWND w) {
     PAINTSTRUCT ps;
-    HDC dc = BeginPaint(w, &ps);
+    HDC screen = BeginPaint(w, &ps);
+    RECT all;
+    GetClientRect(w, &all);
+    HDC dc = CreateCompatibleDC(screen);
+    HBITMAP bmp = CreateCompatibleBitmap(screen, all.right, all.bottom);
+    HGDIOBJ was_bmp = SelectObject(dc, bmp), was_font = SelectObject(dc, g_font);
+    FillRect(dc, &all, g_bg);
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, GetSysColor(COLOR_BTNTEXT));
-    HGDIOBJ was = SelectObject(dc, g_font);
-    for (Text& t : g_texts) {
-        SelectObject(dc, t.head ? g_bold : g_font);
-        DrawTextW(dc, t.s.c_str(), -1, &t.rc, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_NOCLIP);
-    }
-    SelectObject(dc, was);
+
+    const int l = px(MARGIN), r = px(MARGIN + LEFT_W);
+    draw_text(dc, g_big, ACCENT, L"DS2 Freecam", {l, px(16), r, px(46)}, DT_SINGLELINE | DT_VCENTER);
+    const std::wstring build = installed_version();
+    if (build != L"none") draw_text(dc, g_font, DIM, build, {l, px(16), r, px(46)}, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+    const bool here = exists(DLL), on = here && g_signal;
+    draw_text(dc, g_font, on ? TEXT : DIM,
+              !here       ? L"Not installed yet"
+              : !g_signal ? L"Off: something went wrong. Open this window again."
+                          : L"On while this window is open, or minimised",
+              {l + px(18), px(52), r, px(76)}, DT_SINGLELINE | DT_VCENTER);
+    draw_box(dc, {l, px(60), l + px(9), px(69)}, on ? ACCENT : BG, on ? ACCENT : DIM, px(9));
+    draw_text(dc, g_font, DIM, g_note, {l, px(NOTE_TOP), r, px(NOTE_TOP + NOTE_H)}, DT_WORDBREAK);
+    if (g_open)
+        for (const Text& t : g_texts) draw_text(dc, g_font, t.color, t.s, t.rc, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
+
+    BitBlt(screen, 0, 0, all.right, all.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, was_font);
+    SelectObject(dc, was_bmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
     EndPaint(w, &ps);
+}
+
+static void draw_button(const DRAWITEMSTRUCT& d) {
+    const bool off = d.itemState & ODS_DISABLED, down = d.itemState & ODS_SELECTED, big = d.CtlID == ID_LAUNCH;
+    const bool focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
+    FillRect(d.hDC, &d.rcItem, g_bg);
+    draw_box(d.hDC, d.rcItem, off ? BG : down ? DOWN : g_hot == d.hwndItem ? HOT : big ? SEL : BG,
+             off ? LINE : big || focus || g_hot == d.hwndItem ? ACCENT : LINE, px(8));
+    wchar_t text[64];
+    GetWindowTextW(d.hwndItem, text, 64);
+    SetBkMode(d.hDC, TRANSPARENT);
+    HGDIOBJ was = SelectObject(d.hDC, g_font);
+    draw_text(d.hDC, g_font, off ? DIM : big ? ACCENT : TEXT, text, d.rcItem, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    SelectObject(d.hDC, was);
+}
+
+static WNDPROC g_button_proc;
+static LRESULT CALLBACK button_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {  // a button that knows the mouse is on it
+    if (m == WM_MOUSEMOVE && g_hot != w) {
+        g_hot = w;
+        TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, w, 0};
+        TrackMouseEvent(&t);
+        InvalidateRect(w, nullptr, FALSE);
+    } else if (m == WM_MOUSELEAVE && g_hot == w) {
+        g_hot = nullptr;
+        InvalidateRect(w, nullptr, FALSE);
+    }
+    return CallWindowProcW(g_button_proc, w, m, wp, lp);
 }
 
 static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     switch (m) {
     case WM_COMMAND:
-        if (LOWORD(wp) == ID_SAVE) {
-            wchar_t buf[512] = {};
-            GetWindowTextW(g_key, buf, 512);
-            std::string k = narrow(buf);
-            while (!k.empty() && (k.back() == ' ' || k.back() == '\r' || k.back() == '\n')) k.pop_back();
-            while (!k.empty() && k.front() == ' ') k.erase(0, 1);
-            if (k.empty()) { SetWindowTextW(g_status, L"Paste the key into the box first."); break; }
-            if (save_key(k)) { SetWindowTextW(g_key, L""); SetWindowTextW(g_status, L"Key saved. Press Update."); }
-            else SetWindowTextW(g_status, L"Could not save the key.");
-        } else if (LOWORD(wp) == ID_UPDATE) {
-            EnableWindow(g_update, FALSE);
+        if (LOWORD(wp) == ID_LAUNCH) {
+            if (launch_game()) g_launched = GetTickCount64(), note(L"");
+            else note(L"Couldn't start the game. Start it from Steam.");
+            refresh_buttons();
+        } else if (LOWORD(wp) == ID_UPDATE && !g_updating) {
+            g_updating = true;
+            refresh_buttons();
             HANDLE t = CreateThread(nullptr, 0, update_thread, nullptr, 0, nullptr);
             if (t) CloseHandle(t); else PostMessageW(w, WM_DONE, 0, 0);
-        } else if (LOWORD(wp) == ID_HELP) {
-            ShellExecuteW(w, L"open", L"https://github.com/JeanSansTerre/DS2-Freecam/blob/main/docs/github-key.md",
-                          nullptr, nullptr, SW_SHOWNORMAL);
+        } else if (LOWORD(wp) == ID_CONTROLS) {
+            g_open = !g_open;
+            save_settings();
+            refresh_buttons();
+            fit_window(false);
         }
         break;
+    case WM_TIMER: refresh_buttons(); break;
+    case WM_DRAWITEM: draw_button(*(const DRAWITEMSTRUCT*)lp); return TRUE;
     case WM_STATUS: {
         auto* s = (std::wstring*)lp;
-        SetWindowTextW(g_status, s->c_str());
+        note(*s);
         delete s;
         break;
     }
-    case WM_DONE: EnableWindow(g_update, TRUE); show_state(); break;
+    case WM_DONE:
+        g_updating = false;
+        refresh_buttons();
+        InvalidateRect(w, nullptr, FALSE);
+        break;
+    case WM_ERASEBKGND: return 1;  // paint() covers everything
     case WM_PAINT: paint(w); break;
     case WM_INPUTLANGCHANGE:  // another keyboard layout: other letters
-        layout_controls();
-        InvalidateRect(w, nullptr, TRUE);
+        if (g_open) fit_window(false);
         return DefWindowProcW(w, m, wp, lp);
     case WM_DESTROY: PostQuitMessage(0); break;
     default: return DefWindowProcW(w, m, wp, lp);
@@ -445,7 +532,19 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     return 0;
 }
 
+static void dark_title_bar() {  // Windows 10 2004 and later; from Windows 11 on also in our own colours
+    HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+    if (!dwm) return;
+    auto set = (HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD))(void*)GetProcAddress(dwm, "DwmSetWindowAttribute");
+    if (!set) return;
+    BOOL dark = TRUE;
+    set(g_wnd, 20, &dark, sizeof dark);  // DWMWA_USE_IMMERSIVE_DARK_MODE
+    set(g_wnd, 35, &BG, sizeof BG);      // DWMWA_CAPTION_COLOR
+    set(g_wnd, 36, &DIM, sizeof DIM);    // DWMWA_TEXT_COLOR
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
+    SetProcessDPIAware();  // sharp text on a scaled screen
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     g_dir = exe;
@@ -457,48 +556,46 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     remove_old_copies();
     undo_turned_off();
     hold_mutex();
+    load_settings();
+
+    HDC dc = GetDC(nullptr);
+    g_dpi = GetDeviceCaps(dc, LOGPIXELSY);
+    ReleaseDC(nullptr, dc);
+    DWORD fonts = 0;
+    const wchar_t* face = AddFontMemResourceEx((void*)UI_FONT, sizeof UI_FONT, nullptr, &fonts) && fonts ? L"DS2 Freecam UI" : L"Consolas";
+    auto font = [&](int size) {
+        return CreateFontW(-px(size), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
+    };
+    g_font = font(15);
+    g_big = font(24);
+    g_bg = CreateSolidBrush(BG);
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.hbrBackground = g_bg;
     wc.lpszClassName = L"DS2FreecamUpdater";
     wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
     RegisterClassW(&wc);
-    std::wstring title = L"DS2 Freecam (" + widen(FC_VERSION) + L")";
-    g_wnd = CreateWindowW(wc.lpszClassName, title.c_str(), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-                          CW_USEDEFAULT, CW_USEDEFAULT, 560, 310, nullptr, nullptr, inst, nullptr);
-    HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
-    NONCLIENTMETRICSW ncm{sizeof ncm};
-    if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0)) font = CreateFontIndirectW(&ncm.lfMessageFont);
-    LOGFONTW lf{};
-    GetObjectW(font, sizeof lf, &lf);
-    lf.lfWeight = FW_BOLD;
-    g_font = font;
-    g_bold = CreateFontIndirectW(&lf);
-    SIZE size = layout_controls();
-    RECT rc{0, 0, size.cx, size.cy};
-    AdjustWindowRect(&rc, (DWORD)GetWindowLongPtrW(g_wnd, GWL_STYLE), FALSE);
-    int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
-    RECT area{};  // the screen without the taskbar
-    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0)) area = {0, 0, ww, wh};
-    int wx = area.left + (area.right - area.left - ww) / 2, wy = area.top + (area.bottom - area.top - wh) / 2;
-    SetWindowPos(g_wnd, nullptr, wx > area.left ? wx : area.left, wy > area.top ? wy : area.top, ww, wh, SWP_NOZORDER);
-    auto mk = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int cw, int ch, int id) {
-        HWND h = CreateWindowW(cls, text, WS_CHILD | WS_VISIBLE | style, x, y, cw, ch, g_wnd, (HMENU)(INT_PTR)id, inst, nullptr);
-        SendMessageW(h, WM_SETFONT, (WPARAM)font, TRUE);
+    g_wnd = CreateWindowW(wc.lpszClassName, L"DS2 Freecam", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
+                          CW_USEDEFAULT, CW_USEDEFAULT, 480, 300, nullptr, nullptr, inst, nullptr);
+    dark_title_bar();
+    auto button = [&](int x, int y, int bw, int bh, int id) {
+        HWND h = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, px(x), px(y), px(bw), px(bh),
+                               g_wnd, (HMENU)(INT_PTR)id, inst, nullptr);
+        g_button_proc = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)button_proc);
         return h;
     };
-    mk(L"STATIC", L"GitHub key (only needed once):", 0, 12, 14, 200, 20, 0);
-    g_key = mk(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD, 12, 36, 400, 24, ID_KEY);
-    g_save = mk(L"BUTTON", L"Save key", BS_PUSHBUTTON, 420, 35, 110, 26, ID_SAVE);
-    mk(L"BUTTON", L"How to make a key", BS_PUSHBUTTON, 12, 70, 150, 26, ID_HELP);
-    g_update = mk(L"BUTTON", L"Update", BS_DEFPUSHBUTTON, 380, 70, 150, 40, ID_UPDATE);
-    g_status = mk(L"STATIC", L"", 0, 12, 172, 520, 90, ID_STATUS);
-    g_state = mk(L"STATIC", L"", SS_CENTERIMAGE, 12, 124, 520, 32, ID_STATE);
-    show_state();
-    show_start_status();
+    const int half = (LEFT_W - GAP) / 2, second = BUTTON_TOP + BIG_H + GAP;
+    g_launch = button(MARGIN, BUTTON_TOP, LEFT_W, BIG_H, ID_LAUNCH);
+    g_update = button(MARGIN, second, half, SMALL_H, ID_UPDATE);
+    g_controls = button(MARGIN + half + GAP, second, half, SMALL_H, ID_CONTROLS);
+    refresh_buttons();
+    show_start_note();
+    fit_window(true);
+    SetTimer(g_wnd, ID_TIMER, 2000, nullptr);
     ShowWindow(g_wnd, show);
 
     MSG msg;

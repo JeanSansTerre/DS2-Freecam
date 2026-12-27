@@ -27,7 +27,7 @@ static const Control CONTROLS[] = {
     {L"Look around", L"Right stick", L"Mouse"},
     {L"Up / down", L"RT / LT", L"~E / ~Q"},
     {L"Faster (hold)", L"B", L"Space"},
-    {L"Slower (hold)", L"\x2013", L"Ctrl"},
+    {L"Slower (hold)", L"-", L"Ctrl"},
     {L"Zoom", L"in the settings", L"Mouse wheel"},
     {L"Next frame (hold to keep going)", L"Y", L"~N"},
     {L"Back to the game's own view", L"A", L"~R or Backspace"},
