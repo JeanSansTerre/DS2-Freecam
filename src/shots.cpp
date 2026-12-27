@@ -82,8 +82,12 @@ static float duration_now() {
 }
 static bool needs_b() { return g_path.kind != KIND_ORBIT_ME; }
 
-static volatile bool g_steady = true;  // Walking row
-bool shots_steady_walk() { return g_steady; }
+// Walking row: 0 Steady (the stick turned back, the keys rounded to 8 directions), 1 Steady,
+// exact (test: the game gets its own camera back once the picture has been handed on, so it
+// walks by that), 2 Follows the shot.
+static volatile int g_walk = 0;
+bool shots_steady_walk() { return g_walk == 0; }
+bool shots_walk_exact() { return g_walk == 1; }
 bool shots_menu_open() { return g_menu; }
 bool shots_playing() {
     Lock l;
@@ -354,7 +358,7 @@ static void adjust(int row, int dir) {
         if (g_path.bend < -1.0f) g_path.bend = -1.0f;
         if (fabsf(g_path.bend) < 0.01f) g_path.bend = 0;
     } else if (row == ROW_WALK) {
-        g_steady = !g_steady;
+        g_walk = (g_walk + (dir < 0 ? 2 : 1)) % 3;
     } else if (row == ROW_RISE) {
         g_path.rise += dir * 0.1f;
         if (g_path.rise > 1.0f) g_path.rise = 1.0f;
@@ -599,7 +603,7 @@ void shots_draw(float px, float py, float pw, float ph) {
                 const size_t n = sizeof vals[r];
                 if (r == ROW_LOOP) snprintf(v, n, "%s", playing && g_loop ? "Stop" : "Play");
                 else if (r == ROW_KIND) snprintf(v, n, "%s", kind_name(path.kind));
-                else if (r == ROW_WALK) snprintf(v, n, "%s", g_steady ? "Steady" : "Follows the shot");
+                else if (r == ROW_WALK) snprintf(v, n, "%s", g_walk == 0 ? "Steady" : g_walk == 1 ? "Steady, exact (test)" : "Follows the shot");
                 else if (r == ROW_RISE) snprintf(v, n, "%+.0f%% %s", path.rise * 100, path.rise < 0 ? "down" : path.rise > 0 ? "up" : "");
                 else if (r == ROW_BEND) snprintf(v, n, "%+.0f%% %s", path.bend * 100, path.bend < 0 ? "left" : path.bend > 0 ? "right" : "");
                 else if (r == ROW_TURN) snprintf(v, n, "%.0f deg", path.turn * 57.2958f);

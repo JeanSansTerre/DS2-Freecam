@@ -224,7 +224,7 @@ static void __fastcall hk_publish(void* self, uint8_t* slot) {
         c.roll = shot.roll;
         Mat4 m;
         build(c, m);
-        if (shots_steady_walk()) set_stick_map(g_game_mat, m);
+        if (shots_steady_walk()) set_stick_map(g_game_mat, m);  // (exact: none, the game walks by its own)
         else clear_stick_map();
         memcpy(slot, &m, sizeof m);
         *(float*)(slot + SLOT_FOV) = shot.fov;
@@ -237,8 +237,18 @@ static void __fastcall hk_publish(void* self, uint8_t* slot) {
         *(float*)(slot + SLOT_FOV) = g_cam.fov;
     }
     if (!shot_on) clear_stick_map();
+    const bool restore = shot_on && shots_walk_exact();
+    const Mat4 game_mat = g_game_mat;
+    const float game_fov = g_game_fov;
     camera_unlock();
     o_publish(self, slot);
+    // Test: once the picture has been handed on, the slot gets the game's own camera back, in
+    // case what turns the stick into a walking direction reads it later in the frame. Exact for
+    // keys and stick alike, if it works; if the renderer reads the slot later, the shot won't show.
+    if (restore) {
+        memcpy(slot, &game_mat, sizeof game_mat);
+        *(float*)(slot + SLOT_FOV) = game_fov;
+    }
 }
 
 bool camera_game_key(Key& out) {
