@@ -196,13 +196,27 @@ static void filter(DWORD user, XINPUT_STATE* st) {
     if (camera_stick_map(m)) {  // a shot plays: walking stays on the game's camera, not the shot's view
         float x = st->Gamepad.sThumbLX, y = st->Gamepad.sThumbLY;
         float kx, ky;
-        if (kbm_walk_vector(&kx, &ky)) {  // Steady, smooth keys: the movement keys as a full stick
+        bool keys = kbm_walk_vector(&kx, &ky);
+        if (keys) {  // Steady, smooth keys: the movement keys as a full stick
             x = kx * 32767;
             y = ky * 32767;
         }
         auto clamp16 = [](float v) { return (SHORT)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); };
         st->Gamepad.sThumbLX = clamp16(m[0] * x + m[1] * y);
         st->Gamepad.sThumbLY = clamp16(m[2] * x + m[3] * y);
+        // The walking log (smooth keys only): 5 times a second, what the game was sent and how often it read.
+        static LONG reads;
+        static DWORD last;
+        reads++;
+        if (shots_walk_smooth_keys() && GetTickCount() - last > 200) {
+            extern volatile LONG g_kb_reads;
+            Vec3 p{};
+            camera_player_pos(&p);
+            logf("walking: pad %d (keys %d) stick %d %d, buttons %04X, %ld pad / %ld keyboard reads, at %.2f %.2f", (int)user, (int)keys,
+                 st->Gamepad.sThumbLX, st->Gamepad.sThumbLY, st->Gamepad.wButtons, reads, InterlockedExchange(&g_kb_reads, 0), p.x, p.z);
+            reads = 0;
+            last = GetTickCount();
+        }
     }
     shots_hide_from_game(user, &st->Gamepad.wButtons);  // X + D-pad, and the shot menu's buttons
     npc_hide_from_game(&st->Gamepad.wButtons);

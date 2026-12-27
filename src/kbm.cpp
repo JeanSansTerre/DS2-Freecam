@@ -10,6 +10,7 @@
 #include <dinput.h>
 #include "MinHook.h"
 #include <math.h>
+#include <stdio.h>
 
 namespace pm {
 
@@ -93,7 +94,8 @@ static bool walk_active() {
 // Steady, smooth keys (test): the keys walk through the pad's stick, so they aren't limited to 8
 // directions. Build-46 did that and the character jittered, probably because the game switched
 // between keyboard and pad each frame; so here the mouse is kept from the game as well.
-static volatile LONG g_smooth_keys;  // the movement keys held, for kbm_walk_vector
+static volatile LONG g_smooth_keys;
+volatile LONG g_kb_reads;  // keyboard state reads during smooth keys (the walking log)  // the movement keys held, for kbm_walk_vector
 static bool smooth_active() { return walk_active() && shots_walk_smooth_keys() && xinput_pad_live(); }
 bool kbm_walk_vector(float* x, float* y) {
     if (!smooth_active()) return false;
@@ -114,6 +116,18 @@ static HRESULT state_read(GetStateFn orig, IDirectInputDevice8W* d, DWORD n, LPV
         for (int i = 0; i < 4; i++)
             if (keys[WALK_DIK[i]] & 0x80) bits |= 1 << i;
         g_smooth_keys = bits;
+        if (smooth_active()) {  // for the log: other keys held while the movement keys walk through the stick
+            static DWORD last;
+            InterlockedIncrement(&g_kb_reads);
+            if (GetTickCount() - last > 200) {
+                last = GetTickCount();
+                char held[96] = "";
+                int w = 0;
+                for (int i = 0; i < 256 && w < 80; i++)
+                    if ((keys[i] & 0x80) && i != DIK_W && i != DIK_A && i != DIK_S && i != DIK_D) w += snprintf(held + w, sizeof held - w, " %02X", i);
+                if (held[0]) logf("walking: other keys held:%s", held);
+            }
+        }
         LONG out = smooth_active() ? 0 : turned_keys(bits);
         for (int i = 0; i < 4; i++) keys[WALK_DIK[i]] = (out & (1 << i)) ? 0x80 : 0;
         return r;
@@ -164,6 +178,14 @@ static HRESULT data_read(GetDataFn orig, IDirectInputDevice8W* d, DWORD sz, LPDI
             return r;
         }
         g_smooth_keys = g_real_keys;
+        if (smooth_active()) {
+            InterlockedIncrement(&g_kb_reads);
+            for (DWORD i = 0; i < out; i++) {  // other key events reaching the game during smooth keys
+                const DIDEVICEOBJECTDATA* ev = (const DIDEVICEOBJECTDATA*)((const BYTE*)p + (size_t)i * sz);
+                static int n_logged;
+                if (n_logged++ < 200) logf("walking: key %02X %s reaches the game", (unsigned)ev->dwOfs, (ev->dwData & 0x80) ? "down" : "up");
+            }
+        }
         LONG want = smooth_active() ? 0 : walk_active() ? turned_keys(g_real_keys) : g_real_keys;
         for (int k = 0; k < 4 && out < cap; k++) {
             LONG bit = 1 << k;
