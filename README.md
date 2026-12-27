@@ -92,7 +92,8 @@ The log is in `%LOCALAPPDATA%\ds2-freecam\photo-mode.log`. Send it along when so
    (starts at A and circles B: put the camera on the thing to circle and set B). Orbits have a
    turn (45 to 720 degrees) and a direction; they always look at the centre. While a shot plays you can keep playing: the menu's Walking row
    (Steady, the default) keeps the left stick walking on the game's own camera, so the shot's
-   moving view doesn't turn your character; Follows the shot walks relative to the shot's view.
+   moving view doesn't turn your character (the keyboard's movement keys too, while a controller
+   is connected: they walk through its left stick for the shot); Follows the shot walks relative to the shot's view.
 3. Saved shots, grouped by map: list, replay, rename, delete.
 
 ## Building
