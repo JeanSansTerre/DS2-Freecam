@@ -164,4 +164,32 @@ inline Key path_eval(const Path& p, const Key& a, const Key& b, Vec3 start, Vec3
     return k;
 }
 
+
+// ---- The left stick we send during a shot (steady walking). The game seems to take a deadzone off
+// each axis on its own (in game, walking stuck to up, down, left and right as the turned stick
+// swept past them: four stops per orbit). This pre-widens each axis so that, after a deadzone of
+// `dz` taken off and the rest rescaled, the game reads the direction we meant. A stick inside the
+// deadzone as a whole is left alone (idle). Values in XInput units (-32768..32767).
+inline void stick_undeadzone(float& x, float& y, float dz) {
+    const float mx = 32767.0f;
+    if (x * x + y * y < dz * dz) return;
+    auto one = [&](float c) {
+        float a = c < 0 ? -c : c;
+        if (a < 1.0f) return 0.0f;
+        float o = dz + a * (mx - dz) / mx;
+        return c < 0 ? -o : o;
+    };
+    x = one(x);
+    y = one(y);
+}
+// What a game with that per-axis deadzone reads (for the tests).
+inline float stick_axis_read(float c, float dz) {
+    const float mx = 32767.0f;
+    float a = c < 0 ? -c : c;
+    if (a <= dz) return 0;
+    float o = (a - dz) / (mx - dz);
+    if (o > 1) o = 1;
+    return c < 0 ? -o : o;
+}
+
 }  // namespace pm

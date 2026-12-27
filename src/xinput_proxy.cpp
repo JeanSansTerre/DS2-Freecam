@@ -190,8 +190,10 @@ static void filter(DWORD user, XINPUT_STATE* st) {
     if (camera_stick_map(m)) {  // a shot plays: walking stays on the game's camera, not the shot's view
         float x = st->Gamepad.sThumbLX, y = st->Gamepad.sThumbLY;
         auto clamp16 = [](float v) { return (SHORT)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); };
-        st->Gamepad.sThumbLX = clamp16(m[0] * x + m[1] * y);
-        st->Gamepad.sThumbLY = clamp16(m[2] * x + m[3] * y);
+        float tx = m[0] * x + m[1] * y, ty = m[2] * x + m[3] * y;
+        stick_undeadzone(tx, ty, (float)XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);  // so the game's per-axis deadzone doesn't snap it
+        st->Gamepad.sThumbLX = clamp16(tx);
+        st->Gamepad.sThumbLY = clamp16(ty);
     }
     shots_hide_from_game(user, &st->Gamepad.wButtons);  // X + D-pad, and the shot menu's buttons
     npc_hide_from_game(&st->Gamepad.wButtons);

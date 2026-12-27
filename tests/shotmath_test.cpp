@@ -64,6 +64,25 @@ int main() {
         check(near_(mh.pos.y, 2, 1e-3f) && near_(mh.pos.x, 0, 1e-3f), "curve rises 20% halfway");
         check(near_(m1.pos.y, 0) && near_(m1.pos.z, 10), "rising curve still ends at B");
     }
+    // Steady walking's stick: through a per-axis deadzone, every direction comes out as meant.
+    {
+        const float dz = 7849;
+        float worst = 0;
+        for (int i = 0; i < 360; i++) {
+            float a = i * PI_F / 180;
+            float x = sinf(a) * 32000, y = cosf(a) * 32000;
+            stick_undeadzone(x, y, dz);
+            float rx = stick_axis_read(x, dz), ry = stick_axis_read(y, dz);
+            float got = atan2f(rx, ry), d = got - a;
+            while (d > PI_F) d -= 2 * PI_F;
+            while (d < -PI_F) d += 2 * PI_F;
+            if (fabsf(d) > worst) worst = fabsf(d);
+        }
+        check(worst < 0.02f, "stick direction survives a per-axis deadzone");
+        float ix = 3000, iy = 2000;
+        stick_undeadzone(ix, iy, dz);
+        check(ix == 3000 && iy == 2000, "an idle stick is left alone");
+    }
     if (!fails) printf("shotmath: all passed\n");
     return fails ? 1 : 0;
 }
