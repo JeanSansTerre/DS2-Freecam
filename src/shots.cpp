@@ -33,7 +33,7 @@ static bool g_has_a, g_has_b;
 static float g_speed = 1.5f;  // m/s
 static int g_pan = PAN_AUTO;
 static bool g_ease = true;
-static bool g_playing;
+static volatile bool g_playing;
 static Path g_path;           // straight, curve or orbit, and their settings
 static Vec3 g_a_rel;          // Orbit me: A relative to the character's chest when A was set
 static bool g_has_rel;
@@ -82,10 +82,18 @@ static float duration_now() {
 }
 static bool needs_b() { return g_path.kind != KIND_ORBIT_ME; }
 
-// Walking row: 0 Steady (the stick turned back, the keys rounded to 8 directions), 1 Follows the shot.
+// Walking row: Steady (the stick turned back, the keys rounded to 8 directions), Follows the shot, or On the spot
+// (spot.cpp: the character walks by itself without leaving its place, as fast as the Pace row says).
 // (A Steady, smooth keys test, the keys through the pad's stick, jittered in game and was taken out.)
-static volatile int g_walk = 0;
-bool shots_steady_walk() { return g_walk == 0; }
+enum Walk { WALK_STEADY, WALK_FOLLOW, WALK_SPOT, WALK_COUNT };
+static const char* const WALK_NAMES[WALK_COUNT] = {"Steady", "Follows the shot", "On the spot"};
+static volatile int g_walk = WALK_STEADY;
+static volatile int g_pace = 10;  // tenths of a full run
+bool shots_steady_walk() { return g_walk != WALK_FOLLOW; }
+bool shots_on_spot(float* pace) {
+    *pace = g_pace / 10.0f;
+    return g_walk == WALK_SPOT && g_playing;
+}
 bool shots_menu_open() { return g_menu; }
 bool shots_playing() {
     Lock l;
@@ -336,7 +344,7 @@ static void delete_pick() {
 }
 
 // ---- the menu
-enum { ROW_LOOP, ROW_KIND, ROW_SPEED, ROW_PAN, ROW_EASE, ROW_BEND, ROW_RISE, ROW_TURN, ROW_DIR, ROW_WALK, ROW_SAVED, ROW_SAVE, ROW_DELETE, ROW_COUNT };
+enum { ROW_LOOP, ROW_KIND, ROW_SPEED, ROW_PAN, ROW_EASE, ROW_BEND, ROW_RISE, ROW_TURN, ROW_DIR, ROW_WALK, ROW_PACE, ROW_SAVED, ROW_SAVE, ROW_DELETE, ROW_COUNT };
 
 static void adjust(int row, int dir) {
     Lock l;
@@ -357,7 +365,11 @@ static void adjust(int row, int dir) {
         if (g_path.bend < -1.0f) g_path.bend = -1.0f;
         if (fabsf(g_path.bend) < 0.01f) g_path.bend = 0;
     } else if (row == ROW_WALK) {
-        g_walk = !g_walk;
+        int n = spot_available() ? WALK_COUNT : WALK_SPOT;
+        g_walk = ((g_walk + dir) % n + n) % n;
+    } else if (row == ROW_PACE) {
+        int p = g_pace + dir;
+        g_pace = p < 1 ? 1 : p > 10 ? 10 : p;
     } else if (row == ROW_RISE) {
         g_path.rise += dir * 0.1f;
         if (g_path.rise > 1.0f) g_path.rise = 1.0f;
@@ -429,7 +441,7 @@ static void walk_log(bool playing) {
         while (d > 180) d -= 360;
         while (d < -180) d += 360;
         logf("walking: %.1f m end to end, heading turned %.0f deg, widest %.2f m off the straight line (%s)", L, d, widest,
-             g_walk == 0 ? "Steady" : "Follows the shot");
+             WALK_NAMES[g_walk]);
     }
     if (!playing) pts.clear();
     was = playing;
@@ -619,7 +631,7 @@ void shots_draw(float px, float py, float pw, float ph) {
 
         // Rows (only while the menu is open).
         static const char* const names[ROW_COUNT] = {"Play looping", "Type", "Speed", "Pan", "Ease in/out", "Curve sideways", "Curve up/down", "Orbit turn",
-                                                     "Orbit direction", "Walking", "Saved shots", "Save as new", "Delete selected"};
+                                                     "Orbit direction", "Walking", "On the spot: pace", "Saved shots", "Save as new", "Delete selected"};
         char vals[ROW_COUNT][96];
         bool na[ROW_COUNT] = {};
         if (g_menu) {
@@ -637,7 +649,8 @@ void shots_draw(float px, float py, float pw, float ph) {
                 const size_t n = sizeof vals[r];
                 if (r == ROW_LOOP) snprintf(v, n, "%s", playing && g_loop ? "Stop" : "Play");
                 else if (r == ROW_KIND) snprintf(v, n, "%s", kind_name(path.kind));
-                else if (r == ROW_WALK) snprintf(v, n, "%s", g_walk == 0 ? "Steady" : "Follows the shot");
+                else if (r == ROW_WALK) snprintf(v, n, "%s", WALK_NAMES[g_walk]);
+                else if (r == ROW_PACE) snprintf(v, n, "%d%%%s", g_pace * 10, g_pace == 10 ? " run" : "");
                 else if (r == ROW_RISE) snprintf(v, n, "%+.0f%% %s", path.rise * 100, path.rise < 0 ? "down" : path.rise > 0 ? "up" : "");
                 else if (r == ROW_BEND) snprintf(v, n, "%+.0f%% %s", path.bend * 100, path.bend < 0 ? "left" : path.bend > 0 ? "right" : "");
                 else if (r == ROW_TURN) snprintf(v, n, "%.0f deg", path.turn * 57.2958f);
@@ -651,7 +664,7 @@ void shots_draw(float px, float py, float pw, float ph) {
                     else snprintf(v, n, "%s  %d/%d", pick_name.c_str(), pick_at, n_here);
                 } else snprintf(v, n, "Press");
                 na[r] = ((r == ROW_BEND || r == ROW_RISE) && path.kind != KIND_CURVE) || ((r == ROW_TURN || r == ROW_DIR) && !orbit) ||
-                        (r == ROW_PAN && orbit && pan == PAN_HOLD);
+                        (r == ROW_PAN && orbit && pan == PAN_HOLD) || (r == ROW_PACE && g_walk != WALK_SPOT);
             }
         }
         const char* about = path.kind == KIND_ORBIT_ME ? "Starts at A, circles your character and follows you"

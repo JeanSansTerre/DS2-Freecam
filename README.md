@@ -61,7 +61,7 @@ where you stood. They can go 80 m from their place. It works with NPCs who have 
 Lenigrast, Chloanne, Gilligan...), not with those made like a player character (Carhillion, the Forlorn...). Back up
 your save first, and don't use it together with DebugManager's Switch.
 
-**NPC pose** (Pose tab, a first version, not yet tried in game) puts an NPC's own pose and idle movement on your
+**NPC pose** (Pose tab) puts an NPC's own pose and idle movement on your
 character. Stand within 8 m of them with the game running, go down to "Record nearest NPC" and press right: it
 records for 12 seconds (press again to stop sooner). Your character takes the pose straight away, and it stays in the "NPC pose" row
 from then on, in any map, also after the game restarts. Frame and Freeze work on it as on the other poses. Only the
@@ -95,7 +95,9 @@ The log is in `%LOCALAPPDATA%\ds2-freecam\photo-mode.log`. Send it along when so
    (Steady, the default) keeps the left stick walking by the game's camera as it was when the shot
    started, so the shot's moving view doesn't turn your character (the keyboard's movement keys
    too, turned the same way and rounded to the nearest of their 8 directions, so the keyboard makes
-   small corrections); Follows the shot walks relative to the shot's view.
+   small corrections); Follows the shot walks relative to the shot's view; On the spot (not yet tried in game) makes
+   the character walk or run by itself without leaving its place, facing the way it did when the shot started, for as
+   long as the shot plays. The next row sets the pace, from 10% (slowest) to 100% (a full run). It does nothing while a pose is on.
 3. Saved shots, grouped by map: list, replay, rename, delete.
 
 ## Building
