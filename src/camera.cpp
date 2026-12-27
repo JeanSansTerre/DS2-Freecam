@@ -191,6 +191,11 @@ bool camera_stick_map(float out[4]) {
     return ok;
 }
 
+// The game's camera when the shot started: walking goes by it for the whole shot. (The game's own
+// camera swings round behind a walking character, so going by it each frame bent the path.)
+static Mat4 g_walk_ref;
+static bool g_have_ref;
+
 static void __fastcall hk_publish(void* self, uint8_t* slot) {
     camera_lock();
     memcpy(&g_game_mat, slot, sizeof g_game_mat);
@@ -224,7 +229,11 @@ static void __fastcall hk_publish(void* self, uint8_t* slot) {
         c.roll = shot.roll;
         Mat4 m;
         build(c, m);
-        if (shots_steady_walk()) set_stick_map(g_game_mat, m);  // (exact: none, the game walks by its own)
+        if (!g_have_ref) {
+            g_walk_ref = g_game_mat;
+            g_have_ref = true;
+        }
+        if (shots_steady_walk()) set_stick_map(g_walk_ref, m);  // (exact: none, the game walks by the slot)
         else clear_stick_map();
         memcpy(slot, &m, sizeof m);
         *(float*)(slot + SLOT_FOV) = shot.fov;
@@ -236,9 +245,13 @@ static void __fastcall hk_publish(void* self, uint8_t* slot) {
         memcpy(slot, &m, sizeof m);
         *(float*)(slot + SLOT_FOV) = g_cam.fov;
     }
-    if (!shot_on) clear_stick_map();
+    if (!shot_on) {
+        clear_stick_map();
+        g_have_ref = false;
+    }
     const bool restore = shot_on && shots_walk_exact();
-    const Mat4 game_mat = g_game_mat;
+    Mat4 game_mat = g_walk_ref;  // the start's direction, today's position
+    memcpy(game_mat.m[3], g_game_mat.m[3], sizeof game_mat.m[3]);
     const float game_fov = g_game_fov;
     camera_unlock();
     o_publish(self, slot);
