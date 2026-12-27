@@ -94,12 +94,16 @@ static bool walk_active() {
 // Steady, smooth keys (test): the keys walk through the pad's stick, so they aren't limited to 8
 // directions. Build-46 did that and the character jittered, probably because the game switched
 // between keyboard and pad each frame; so here the mouse is kept from the game as well.
-static volatile LONG g_smooth_keys;
+// The movement keys held, for kbm_walk_vector: as the game's state reads and as its buffered
+// reads see them. The game makes both kinds of read; build-53's log showed the keys' stick on only
+// about half the pad reads, because each kind of read overwrote the one value with its own view
+// (the buffered one saw no keys), and the character jittered between walking and stopping.
+static volatile LONG g_state_keys, g_data_keys;
 volatile LONG g_kb_reads;  // keyboard state reads during smooth keys (the walking log)  // the movement keys held, for kbm_walk_vector
 static bool smooth_active() { return walk_active() && shots_walk_smooth_keys() && xinput_pad_live(); }
 bool kbm_walk_vector(float* x, float* y) {
     if (!smooth_active()) return false;
-    LONG k = g_smooth_keys;
+    LONG k = g_state_keys | g_data_keys;
     float fx = (float)(((k & 8) ? 1 : 0) - ((k & 2) ? 1 : 0)), fy = (float)(((k & 1) ? 1 : 0) - ((k & 4) ? 1 : 0));
     if (fx == 0 && fy == 0) return false;
     float l = sqrtf(fx * fx + fy * fy);
@@ -115,7 +119,12 @@ static HRESULT state_read(GetStateFn orig, IDirectInputDevice8W* d, DWORD n, LPV
         LONG bits = 0;
         for (int i = 0; i < 4; i++)
             if (keys[WALK_DIK[i]] & 0x80) bits |= 1 << i;
-        g_smooth_keys = bits;
+        {  // (a read that sees none only counts once none has been seen for 80 ms: in case some reads come up empty)
+            static DWORD seen;
+            DWORD now = GetTickCount();
+            if (bits) seen = now;
+            if (bits || now - seen > 80) g_state_keys = bits;
+        }
         if (smooth_active()) {  // for the log: other keys held while the movement keys walk through the stick
             static DWORD last;
             InterlockedIncrement(&g_kb_reads);
@@ -177,7 +186,7 @@ static HRESULT data_read(GetDataFn orig, IDirectInputDevice8W* d, DWORD sz, LPDI
             *n = 0;
             return r;
         }
-        g_smooth_keys = g_real_keys;
+        g_data_keys = g_real_keys;
         if (smooth_active()) {
             InterlockedIncrement(&g_kb_reads);
             for (DWORD i = 0; i < out; i++) {  // other key events reaching the game during smooth keys
