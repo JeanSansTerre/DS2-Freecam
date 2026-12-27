@@ -163,6 +163,11 @@ DWORD real_get_state(DWORD user, XINPUT_STATE* st) {
 // the pad as it is, less our L3+R3, L3+A and L3+LB (LB pressed while L3 is held). A button that was ours stays hidden until it's let
 // go (or closing the shot menu with B would dodge). L3+Y goes through: it's DebugManager's camera
 // modes (its debug dash, L3+R3, is taken over). R3+D-pad is in shots.cpp.
+static volatile DWORD g_pad_tick;
+bool xinput_pad_live() {
+    DWORD t = g_pad_tick;
+    return t && GetTickCount() - t < 500;
+}
 static void filter(DWORD user, XINPUT_STATE* st) {
     if (!mod_on()) return;
     static volatile WORD hidden_by[XUSER_MAX_COUNT];  // per pad: an idle second pad mustn't clear it
@@ -187,8 +192,14 @@ static void filter(DWORD user, XINPUT_STATE* st) {
     }
     st->Gamepad.wButtons &= ~h;
     float m[4];
+    g_pad_tick = GetTickCount() | 1;
     if (camera_stick_map(m)) {  // a shot plays: walking stays on the game's camera, not the shot's view
         float x = st->Gamepad.sThumbLX, y = st->Gamepad.sThumbLY;
+        float kx, ky;
+        if (kbm_walk_vector(&kx, &ky)) {  // Steady, smooth keys: the movement keys as a full stick
+            x = kx * 32767;
+            y = ky * 32767;
+        }
         auto clamp16 = [](float v) { return (SHORT)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); };
         st->Gamepad.sThumbLX = clamp16(m[0] * x + m[1] * y);
         st->Gamepad.sThumbLY = clamp16(m[2] * x + m[3] * y);

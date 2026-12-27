@@ -83,11 +83,11 @@ static float duration_now() {
 static bool needs_b() { return g_path.kind != KIND_ORBIT_ME; }
 
 // Walking row: 0 Steady (the stick turned back, the keys rounded to 8 directions), 1 Steady,
-// exact (test: the game gets its own camera back once the picture has been handed on, so it
-// walks by that), 2 Follows the shot.
+// smooth keys (test: the movement keys walk through the pad's stick, the keyboard's other
+// movement and the mouse kept from the game), 2 Follows the shot.
 static volatile int g_walk = 0;
-bool shots_steady_walk() { return g_walk == 0; }
-bool shots_walk_exact() { return g_walk == 1; }
+bool shots_steady_walk() { return g_walk != 2; }
+bool shots_walk_smooth_keys() { return g_walk == 1; }
 bool shots_menu_open() { return g_menu; }
 bool shots_playing() {
     Lock l;
@@ -402,8 +402,43 @@ static bool game_in_front() {
     return pid == GetCurrentProcessId();
 }
 
+// For the log: how straight the character walked during a shot (does a bend come from the thumb
+// or from us?). Positions every ~0.25 m; at the end, the distance, the turn between the first and
+// last metres, and the widest gap from the straight line between the ends.
+static void walk_log(bool playing) {
+    static std::vector<Vec3> pts;
+    static bool was;
+    Vec3 p;
+    if (playing && camera_player_pos(&p)) {
+        if (!was) pts.clear();
+        if (pts.empty() || len(Vec3{p.x - pts.back().x, 0, p.z - pts.back().z}) > 0.25f) pts.push_back(p);
+    }
+    if (was && !playing && pts.size() >= 8) {
+        Vec3 a = pts.front(), b = pts.back();
+        Vec3 ab{b.x - a.x, 0, b.z - a.z};
+        float L = len(ab);
+        float widest = 0;
+        for (const Vec3& q : pts) {
+            Vec3 aq{q.x - a.x, 0, q.z - a.z};
+            float cross = L > 0.01f ? fabsf(aq.x * ab.z - aq.z * ab.x) / L : 0;
+            if (cross > widest) widest = cross;
+        }
+        Vec3 s0{pts[4].x - pts[0].x, 0, pts[4].z - pts[0].z};
+        size_t n = pts.size();
+        Vec3 s1{pts[n - 1].x - pts[n - 5].x, 0, pts[n - 1].z - pts[n - 5].z};
+        float d = (atan2f(s1.x, s1.z) - atan2f(s0.x, s0.z)) * 57.29578f;
+        while (d > 180) d -= 360;
+        while (d < -180) d += 360;
+        logf("walking: %.1f m end to end, heading turned %.0f deg, widest %.2f m off the straight line (%s)", L, d, widest,
+             g_walk == 0 ? "Steady" : g_walk == 1 ? "Steady, smooth keys" : "Follows the shot");
+    }
+    if (!playing) pts.clear();
+    was = playing;
+}
+
 void shots_frame(const Pad& pad, float dt) {
     if (g_toast_t > 0) g_toast_t -= dt;
+    walk_log(g_playing);
     park_cursor(g_playing && game_in_front());
 
     // Keys F5-F9 (when the game is in front), as edges.
@@ -603,7 +638,7 @@ void shots_draw(float px, float py, float pw, float ph) {
                 const size_t n = sizeof vals[r];
                 if (r == ROW_LOOP) snprintf(v, n, "%s", playing && g_loop ? "Stop" : "Play");
                 else if (r == ROW_KIND) snprintf(v, n, "%s", kind_name(path.kind));
-                else if (r == ROW_WALK) snprintf(v, n, "%s", g_walk == 0 ? "Steady" : g_walk == 1 ? "Steady, exact (test)" : "Follows the shot");
+                else if (r == ROW_WALK) snprintf(v, n, "%s", g_walk == 0 ? "Steady" : g_walk == 1 ? "Steady, smooth keys (test)" : "Follows the shot");
                 else if (r == ROW_RISE) snprintf(v, n, "%+.0f%% %s", path.rise * 100, path.rise < 0 ? "down" : path.rise > 0 ? "up" : "");
                 else if (r == ROW_BEND) snprintf(v, n, "%+.0f%% %s", path.bend * 100, path.bend < 0 ? "left" : path.bend > 0 ? "right" : "");
                 else if (r == ROW_TURN) snprintf(v, n, "%.0f deg", path.turn * 57.2958f);

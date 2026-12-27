@@ -90,6 +90,21 @@ static bool walk_active() {
     float m[4];
     return camera_stick_map(m);
 }
+// Steady, smooth keys (test): the keys walk through the pad's stick, so they aren't limited to 8
+// directions. Build-46 did that and the character jittered, probably because the game switched
+// between keyboard and pad each frame; so here the mouse is kept from the game as well.
+static volatile LONG g_smooth_keys;  // the movement keys held, for kbm_walk_vector
+static bool smooth_active() { return walk_active() && shots_walk_smooth_keys() && xinput_pad_live(); }
+bool kbm_walk_vector(float* x, float* y) {
+    if (!smooth_active()) return false;
+    LONG k = g_smooth_keys;
+    float fx = (float)(((k & 8) ? 1 : 0) - ((k & 2) ? 1 : 0)), fy = (float)(((k & 1) ? 1 : 0) - ((k & 4) ? 1 : 0));
+    if (fx == 0 && fy == 0) return false;
+    float l = sqrtf(fx * fx + fy * fy);
+    *x = fx / l;
+    *y = fy / l;
+    return true;
+}
 
 static HRESULT state_read(GetStateFn orig, IDirectInputDevice8W* d, DWORD n, LPVOID p) {
     HRESULT r = orig(d, n, p);
@@ -98,8 +113,13 @@ static HRESULT state_read(GetStateFn orig, IDirectInputDevice8W* d, DWORD n, LPV
         LONG bits = 0;
         for (int i = 0; i < 4; i++)
             if (keys[WALK_DIK[i]] & 0x80) bits |= 1 << i;
-        LONG out = turned_keys(bits);
+        g_smooth_keys = bits;
+        LONG out = smooth_active() ? 0 : turned_keys(bits);
         for (int i = 0; i < 4; i++) keys[WALK_DIK[i]] = (out & (1 << i)) ? 0x80 : 0;
+        return r;
+    }
+    if (!(g_photo_mode || ui_panel_open()) && SUCCEEDED(r) && p && smooth_active() && dev_kind(d) == DEV_MOUSE) {
+        ZeroMemory(p, n);
         return r;
     }
     if (!(g_photo_mode || ui_panel_open()) || FAILED(r) || !p) return r;
@@ -143,7 +163,8 @@ static HRESULT data_read(GetDataFn orig, IDirectInputDevice8W* d, DWORD sz, LPDI
             *n = 0;
             return r;
         }
-        LONG want = walk_active() ? turned_keys(g_real_keys) : g_real_keys;
+        g_smooth_keys = g_real_keys;
+        LONG want = smooth_active() ? 0 : walk_active() ? turned_keys(g_real_keys) : g_real_keys;
         for (int k = 0; k < 4 && out < cap; k++) {
             LONG bit = 1 << k;
             if ((want & bit) == (g_told_keys & bit)) continue;
