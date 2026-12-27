@@ -12,3 +12,5 @@ From ImGui: the core files, `imconfig.h` and `backends/imgui_impl_dx11.*`. Build
 options go on the compiler's command line (`build.sh`), not into `imconfig.h`; among them
 `IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS`, which leaves out ImGui's ShellExecute "open URL"
 handler. From MinHook: `include/`, `src/` and the licence and authors files.
+
+`updater/uifont.h` is ImGui's built-in ProggyForever font, unpacked for the app's window (only its name is changed).

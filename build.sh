@@ -54,7 +54,7 @@ for p in "${pids[@]}"; do wait "$p"; done
 # The updater: a small window that installs the newest release beside itself (updater/).
 "${zig[@]}" c++ -std=c++17 -target x86_64-windows-gnu -O2 -g0 -DNDEBUG -municode -Wl,--subsystem,windows \
   "-DFC_VERSION=\"${FC_VERSION:-dev}\"" "$here/updater/updater.cpp" -o "$out/DS2Freecam-Update.exe" \
-  -lwinhttp -lcrypt32 -lshell32 -luser32 -lgdi32 -lkernel32
+  -lwinhttp -lshell32 -luser32 -lgdi32 -lkernel32
 rm -f "$out"/*.pdb "$out"/*.lib
 python3 "$here/normalize_pe.py" "$out/DS2Freecam-Update.exe"
 # lld stamps the link time and a random GUID into the PE; make the output reproducible.
