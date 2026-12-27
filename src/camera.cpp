@@ -90,6 +90,19 @@ static bool player_position(Vec3* out) {
 }
 
 bool camera_player_pos(Vec3* out) { return player_position(out); }
+// The way the character faces, as a yaw (PlayerCtrl+0x60 is its world matrix; +0x80 its forward row).
+bool camera_player_yaw(float* yaw) {
+    if (!g_gmi || !readable(g_gmi, 8)) return false;
+    uint8_t* gmi = (uint8_t*)*g_gmi;
+    if (!gmi || !readable(gmi + 0xD0, 8)) return false;
+    uint8_t* pc = *(uint8_t**)(gmi + 0xD0);
+    if (!pc || !readable(pc + 0x80, 12)) return false;
+    float f[3];
+    memcpy(f, pc + 0x80, 12);
+    if (!isfinite(f[0]) || !isfinite(f[2]) || f[0] * f[0] + f[2] * f[2] < 1e-6f) return false;
+    *yaw = atan2f(f[0], f[2]);
+    return true;
+}
 
 CamState camera_default() {
     CamState c;

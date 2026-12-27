@@ -192,4 +192,17 @@ inline float stick_axis_read(float c, float dz) {
     return c < 0 ? -o : o;
 }
 
+
+// ---- A saved shot replayed around the character: everything turned about the vertical by `d`
+// (the change in the character's facing) about the old anchor, then moved to the new one.
+inline Vec3 turn_y(Vec3 v, float d) {
+    float c = cosf(d), s = sinf(d);
+    return {v.x * c + v.z * s, v.y, v.z * c - v.x * s};  // a yaw of y becomes y + d
+}
+inline Key key_moved(Key k, Vec3 from, Vec3 to, float d) {
+    k.pos = to + turn_y(k.pos - from, d);
+    k.yaw = wrap_pi(k.yaw + d);
+    return k;
+}
+
 }  // namespace pm

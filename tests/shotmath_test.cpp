@@ -83,6 +83,14 @@ int main() {
         stick_undeadzone(ix, iy, dz);
         check(ix == 3000 && iy == 2000, "an idle stick is left alone");
     }
+    // A shot moved around the character: the same offset seen from the character, turned with it.
+    {
+        Key k; k.pos = {0, 1, 5}; k.yaw = 0;  // 5 m in front (+Z), looking further on
+        Key m = key_moved(k, {0, 0, 0}, {10, 0, 10}, PI_F / 2);  // character now at 10,10 facing +X
+        check(near_(m.pos.x, 15, 1e-3f) && near_(m.pos.z, 10, 1e-3f) && near_(m.pos.y, 1), "moved shot keeps its place relative to the character");
+        Vec3 f = look_dir(m.yaw, 0);
+        check(near_(f.x, 1, 1e-3f), "moved shot turns its view with the character");
+    }
     if (!fails) printf("shotmath: all passed\n");
     return fails ? 1 : 0;
 }

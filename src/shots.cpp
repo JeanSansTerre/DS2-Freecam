@@ -189,6 +189,12 @@ struct Saved {
     bool ease;
     Path path;
     Vec3 a_rel;  // Orbit me
+    // Where the character's chest was, and the way it faced, when the shot was saved: replaying it
+    // "around me" puts the same moves around where the character is now. Lines from before that
+    // have the chest as A less a_rel, and no facing (moved, but not turned).
+    Vec3 anchor;
+    float anchor_yaw = 0;
+    bool has_yaw = false;
 };
 static std::vector<Saved> g_saved;  // every map's
 static int g_pick = -1;             // index into g_saved of the one shown in the menu (this map's)
@@ -220,14 +226,14 @@ static void store_save() {
     FILE* f = _wfopen(tmp.c_str(), L"w");
     if (!f) { logf("shots: could not write shots.txt"); return; }
     fprintf(f, "# DS2 Freecam saved shots, one per line. You can change the names (no | in them).\n");
-    fprintf(f, "# map | name | speed | pan | ease | A: x y z yaw pitch roll fov | B: the same | kind bend turn dir rise | A from the character x y z\n");
+    fprintf(f, "# map | name | speed | pan | ease | A: x y z yaw pitch roll fov | B: the same | kind bend turn dir rise | A from the character x y z | character x y z yaw has-yaw\n");
     for (const Saved& v : g_saved) {
         fprintf(f, "%s | %s | %.3f | %d | %d | ", v.map.c_str(), v.name.c_str(), v.speed, v.pan, v.ease ? 1 : 0);
         key_out(f, v.a);
         fprintf(f, " | ");
         key_out(f, v.b);
-        fprintf(f, " | %d %.3f %.4f %d %.3f | %.4f %.4f %.4f\n", v.path.kind, v.path.bend, v.path.turn, v.path.dir, v.path.rise, v.a_rel.x,
-                v.a_rel.y, v.a_rel.z);
+        fprintf(f, " | %d %.3f %.4f %d %.3f | %.4f %.4f %.4f | %.4f %.4f %.4f %.5f %d\n", v.path.kind, v.path.bend, v.path.turn, v.path.dir,
+                v.path.rise, v.a_rel.x, v.a_rel.y, v.a_rel.z, v.anchor.x, v.anchor.y, v.anchor.z, v.anchor_yaw, v.has_yaw ? 1 : 0);
     }
     fclose(f);
     MoveFileExW(tmp.c_str(), store_path().c_str(), MOVEFILE_REPLACE_EXISTING);
@@ -247,7 +253,7 @@ static void store_load() {
             else cur += *c;
         }
         parts.push_back(cur);
-        if (parts.size() != 7 && parts.size() != 9) continue;  // 7: saved before shot kinds
+        if (parts.size() != 7 && parts.size() != 9 && parts.size() != 10) continue;  // 7: before shot kinds; 9: before "around me"
         auto trim = [](std::string t) {
             while (!t.empty() && t.front() == ' ') t.erase(0, 1);
             while (!t.empty() && t.back() == ' ') t.pop_back();
@@ -269,6 +275,11 @@ static void store_load() {
             if (v.path.kind < 0 || v.path.kind >= KIND_COUNT) v.path.kind = KIND_LINE;
             if (v.path.dir != -1) v.path.dir = 1;
         }
+        v.anchor = v.a.pos - v.a_rel;  // (older lines)
+        if (parts.size() == 10) {
+            int hy = 0;
+            if (sscanf(parts[9].c_str(), "%f %f %f %f %d", &v.anchor.x, &v.anchor.y, &v.anchor.z, &v.anchor_yaw, &hy) == 5) v.has_yaw = hy != 0;
+        }
         g_saved.push_back(v);
     }
     fclose(f);
@@ -283,6 +294,17 @@ static std::vector<int> here() {
         if (g_saved[i].map == m) r.push_back(i);
     return r;
 }
+
+// Every shot, this map's first (as indexes into g_saved): any of them can be played around the
+// character, a shot from another map always is.
+static std::vector<int> listed() {
+    std::vector<int> r = here();
+    std::string m = map_code();
+    for (int i = 0; i < (int)g_saved.size(); i++)
+        if (g_saved[i].map != m) r.push_back(i);
+    return r;
+}
+static int g_place = 0;  // Load at row: 0 its own place (this map's shots), 1 around me
 
 void shots_init() {
     // mov edx,[rip+MapId] at +12 (SilkySouls2's MapId pattern, Patterns64.cs)
@@ -302,6 +324,8 @@ void shots_init() {
 static void save_new() {
     if (!g_has_a || (needs_b() && !g_has_b)) { toast(needs_b() ? "Set A and B before saving" : "Set A before saving"); return; }
     Saved v{map_code(), "", g_a, g_b, g_speed, g_pan, g_ease, g_path, g_has_rel ? g_a_rel : Vec3{0, 0, 3}};
+    if (!chest(&v.anchor)) v.anchor = v.a.pos - v.a_rel;
+    v.has_yaw = camera_player_yaw(&v.anchor_yaw);
     char n[32];
     snprintf(n, sizeof n, "Shot %d", (int)here().size() + 1);
     v.name = n;
@@ -317,13 +341,24 @@ static void load_pick() {
     if (g_pick < 0 || g_pick >= (int)g_saved.size()) { toast("No saved shot here yet"); return; }
     const Saved& v = g_saved[g_pick];
     g_a = v.a; g_b = v.b; g_has_a = true; g_has_b = v.path.kind != KIND_ORBIT_ME || v.b.pos.x != 0 || v.b.pos.z != 0;
+    g_a_rel = v.a_rel;
+    const bool around = g_place == 1 || v.map != map_code();
+    Vec3 now;
+    if (around && chest(&now)) {
+        float yaw_now = 0, d = 0;
+        if (v.has_yaw && camera_player_yaw(&yaw_now)) d = wrap_pi(yaw_now - v.anchor_yaw);
+        g_a = key_moved(v.a, v.anchor, now, d);
+        g_b = key_moved(v.b, v.anchor, now, d);
+        g_a_rel = turn_y(v.a_rel, d);
+        logf("shots: \"%s\" (%s) around the character, turned %.0f deg%s", v.name.c_str(), v.map.c_str(), d * 57.29578f,
+             v.has_yaw ? "" : " (saved before facing was kept: moved only)");
+    }
     g_speed = v.speed; g_pan = v.pan; g_ease = v.ease;
     g_path = v.path;
-    g_a_rel = v.a_rel;
     g_has_rel = true;
     g_playing = false;
     char t[96];
-    snprintf(t, sizeof t, "Loaded \"%s\": F7 to play", v.name.c_str());
+    snprintf(t, sizeof t, "Loaded \"%s\"%s: F7 to play", v.name.c_str(), around ? " around you" : "");
     toast(t);
 }
 
@@ -344,7 +379,7 @@ static void delete_pick() {
 }
 
 // ---- the menu
-enum { ROW_LOOP, ROW_KIND, ROW_SPEED, ROW_PAN, ROW_EASE, ROW_BEND, ROW_RISE, ROW_TURN, ROW_DIR, ROW_WALK, ROW_PACE, ROW_SAVED, ROW_SAVE, ROW_DELETE, ROW_COUNT };
+enum { ROW_LOOP, ROW_KIND, ROW_SPEED, ROW_PAN, ROW_EASE, ROW_BEND, ROW_RISE, ROW_TURN, ROW_DIR, ROW_WALK, ROW_PACE, ROW_SAVED, ROW_PLACE, ROW_SAVE, ROW_DELETE, ROW_COUNT };
 
 static void adjust(int row, int dir) {
     Lock l;
@@ -382,12 +417,13 @@ static void adjust(int row, int dir) {
         g_path.turn = q * (PI_F / 4);
     } else if (row == ROW_DIR) {
         g_path.dir = -g_path.dir;
+    } else if (row == ROW_PLACE) {
+        g_place = !g_place;
     } else if (row == ROW_SAVED) {
-        std::vector<int> h = here();
+        std::vector<int> h = listed();
         if (h.empty()) { g_pick = -1; return; }
-        int at = 0;
+        int at = dir > 0 ? -1 : 0;
         for (int i = 0; i < (int)h.size(); i++) if (h[i] == g_pick) at = i;
-        if (g_pick < 0 || g_saved[g_pick].map != map_code()) at = dir > 0 ? -1 : 0;
         at = ((at + dir) % (int)h.size() + (int)h.size()) % (int)h.size();
         g_pick = h[at];
         g_delete_armed = -1;
@@ -490,8 +526,7 @@ void shots_frame(const Pad& pad, float dt) {
                  g_game_reads, g_proxy_calls, g_sys_calls);
             Lock l;
             std::vector<int> h = here();
-            bool ok = false;
-            for (int i : h) ok |= i == g_pick;
+            bool ok = g_pick >= 0 && g_pick < (int)g_saved.size();
             if (!ok) g_pick = h.empty() ? -1 : h.back();
             g_delete_armed = -1;
         }
@@ -631,18 +666,23 @@ void shots_draw(float px, float py, float pw, float ph) {
 
         // Rows (only while the menu is open).
         static const char* const names[ROW_COUNT] = {"Play looping", "Type", "Speed", "Pan", "Ease in/out", "Curve sideways", "Curve up/down", "Orbit turn",
-                                                     "Orbit direction", "Walking", "On the spot: pace", "Saved shots", "Save as new", "Delete selected"};
+                                                     "Orbit direction", "Walking", "On the spot: pace", "Saved shots", "Load at", "Save as new", "Delete selected"};
         char vals[ROW_COUNT][96];
         bool na[ROW_COUNT] = {};
         if (g_menu) {
             std::string pick_name;
             int n_here, pick_at = 0;
+            bool pick_other = false;
             {
                 Lock l;
-                std::vector<int> h = here();
+                std::vector<int> h = listed();
                 n_here = (int)h.size();
                 for (int i = 0; i < n_here; i++)
-                    if (h[i] == g_pick) { pick_at = i + 1; pick_name = g_saved[g_pick].name; }
+                    if (h[i] == g_pick) {
+                        pick_at = i + 1;
+                        pick_name = g_saved[g_pick].name;
+                        pick_other = g_saved[g_pick].map != map_code();
+                    }
             }
             for (int r = 0; r < ROW_COUNT; r++) {
                 char* v = vals[r];
@@ -659,12 +699,14 @@ void shots_draw(float px, float py, float pw, float ph) {
                 else if (r == ROW_PAN) snprintf(v, n, "%s", pan_name(pan));
                 else if (r == ROW_EASE) snprintf(v, n, "%s", ease ? "On" : "Off");
                 else if (r == ROW_SAVED) {
-                    if (!n_here) snprintf(v, n, "None on this map");
-                    else if (!pick_at) snprintf(v, n, "%d here", n_here);
-                    else snprintf(v, n, "%s  %d/%d", pick_name.c_str(), pick_at, n_here);
+                    if (!n_here) snprintf(v, n, "None saved yet");
+                    else if (!pick_at) snprintf(v, n, "%d saved", n_here);
+                    else snprintf(v, n, "%s%s  %d/%d", pick_name.c_str(), pick_other ? " (other map)" : "", pick_at, n_here);
+                } else if (r == ROW_PLACE) {
+                    snprintf(v, n, "%s", (g_place == 1 || pick_other) ? "Around me" : "Its own place");
                 } else snprintf(v, n, "Press");
                 na[r] = ((r == ROW_BEND || r == ROW_RISE) && path.kind != KIND_CURVE) || ((r == ROW_TURN || r == ROW_DIR) && !orbit) ||
-                        (r == ROW_PAN && orbit && pan == PAN_HOLD) || (r == ROW_PACE && g_walk != WALK_SPOT);
+                        (r == ROW_PAN && orbit && pan == PAN_HOLD) || (r == ROW_PACE && g_walk != WALK_SPOT) || (r == ROW_PLACE && pick_other);
             }
         }
         const char* about = path.kind == KIND_ORBIT_ME ? "Starts at A, circles your character and follows you"

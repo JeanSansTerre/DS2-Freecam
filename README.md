@@ -97,7 +97,11 @@ The log is in `%LOCALAPPDATA%\ds2-freecam\photo-mode.log`. Send it along when so
    direction is turned inside the game, after its stick deadzone and its keys); Follows the shot walks relative to the shot's view; On the spot (not yet tried in game) makes
    the character walk or run by itself without leaving its place, facing the way it did when the shot started, for as
    long as the shot plays. The next row sets the pace, from 10% (slowest) to 100% (a full run). It does nothing while a pose is on.
-3. Saved shots, grouped by map: list, replay, rename, delete.
+3. Saved shots, grouped by map: list, replay, rename, delete. The Saved shots row lists every
+   shot, this map's first. Load at: Its own place (where it was saved) or Around me, which replays
+   the same moves around where your character stands now, turned with the way it faces. A shot
+   from another map always loads around you. Shots saved before this (build-61) kept no facing,
+   so around you they keep their compass directions: moved, not turned.
 
 ## Building
 
