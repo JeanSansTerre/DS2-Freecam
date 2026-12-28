@@ -14,8 +14,14 @@ const wchar_t* data_dir();  // %LOCALAPPDATA%\ds2-photo-mode\ (trailing backslas
 
 // xinput_proxy.cpp
 bool xinput_init();
-void xinput_hooks();  // what the game reads goes through our filter                       // loads the system XInput the game would have used
+void xinput_hooks();      // what the game reads goes through our filter
+void xinput_game_hook();  // only the game's own read: all the deadzone needs
 DWORD real_get_state(DWORD user, XINPUT_STATE* st);  // the pad as it really is
+
+// deadzone.cpp: the stick deadzone for normal play, also with the app closed
+void deadzone_poll();  // init_thread, twice a second or so: its settings file, and the sign for the app
+LONG deadzone_before(XINPUT_GAMEPAD* g);         // what the game is about to read: drops small movements...
+void deadzone_after(XINPUT_GAMEPAD* g, LONG s);  // ...and, after our own changes, steps past the game's deadzone
 
 // input.cpp: the pad as photo mode sees it, read once per frame on the render thread.
 struct Pad {

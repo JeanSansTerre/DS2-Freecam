@@ -9,6 +9,7 @@ namespace pm {
 // mod on. With the app closed when the game starts, nothing in the game is hooked and this DLL
 // only passes the controller on; opening the app installs the hooks then. Closing it puts
 // everything back (overlay.cpp's frame()) and the hooks only pass through from there on.
+// The stick deadzone (deadzone.cpp) is apart from this: if it's on, it works with the app closed too.
 static bool g_mh_ok, g_early;
 static ULONGLONG g_loaded_at;
 static volatile bool g_on;
@@ -30,7 +31,10 @@ static DWORD WINAPI init_thread(void*) {
     if (!g_mh_ok) return 0;
     if (!g_early) {
         logf("the app is closed: standing by");
-        while (!app_open()) Sleep(500);
+        for (;; deadzone_poll()) {
+            Sleep(500);  // first: the game's import isn't touched before it has started
+            if (app_open()) break;
+        }
         logf("the app was opened: starting");
     }
     // These hook the game's code, which the protection unpacks at start: not under the loader
@@ -53,13 +57,14 @@ static DWORD WINAPI init_thread(void*) {
     if (!g_early) {
         // The game's own swap chain wasn't caught as it was made: find Present the other way,
         // no sooner than overlay_thread would.
-        while (GetTickCount64() - g_loaded_at < 30000) Sleep(500);
+        while (GetTickCount64() - g_loaded_at < 30000) Sleep(500), deadzone_poll();
         overlay_init_late();
     }
 #ifdef PM_DEV
     devchan_start();
 #endif
     for (;; Sleep(300)) {
+        deadzone_poll();
         bool open = app_open();
         if (open == g_on) continue;
         g_on = open;
