@@ -10,19 +10,8 @@ static volatile LONG g_setting;
 static volatile LONG g_applied;  // the game has read a stick through it since it was turned on
 
 static bool read_setting(Deadzone* d) {
-    if (!data_dir()[0]) return false;
-    wchar_t path[MAX_PATH];
-    if (lstrlenW(data_dir()) > MAX_PATH - 16) return false;
-    lstrcpyW(path, data_dir());
-    lstrcatW(path, L"deadzone.txt");
-    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
     char text[128];
-    DWORD got = 0;
-    const bool ok = ReadFile(h, text, sizeof text - 1, &got, nullptr);
-    CloseHandle(h);
-    text[ok ? got : 0] = 0;
-    return deadzone_parse(text, d);
+    return read_data_file(L"deadzone.txt", text, sizeof text) && deadzone_parse(text, d);
 }
 
 void deadzone_poll() {
@@ -39,19 +28,7 @@ void deadzone_poll() {
     if (g_setting) xinput_game_hook();
 
     static HANDLE signal;
-    const bool working = g_setting && g_applied;
-    if (working && !signal) {
-        // Open to everyone, as the app's own mutex: only one of the two may run as administrator.
-        SECURITY_DESCRIPTOR sd;
-        InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
-        SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE);
-        SECURITY_ATTRIBUTES sa{sizeof sa, &sd, FALSE};
-        signal = CreateMutexW(&sa, FALSE, DEADZONE_SIGNAL);
-        logf("deadzone: the game's sticks go through it");
-    } else if (!working && signal) {
-        CloseHandle(signal);
-        signal = nullptr;
-    }
+    if (signal_app(&signal, DEADZONE_SIGNAL, g_setting && g_applied)) logf("deadzone: the game's sticks go through it");
 }
 
 static void both_sticks(XINPUT_GAMEPAD* g, void (*f)(float&, float&, int), int percent) {

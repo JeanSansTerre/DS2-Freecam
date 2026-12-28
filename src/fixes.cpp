@@ -1,0 +1,89 @@
+// Two small fixes to the game itself, after the "SotFS BabyJump & No-logo" mod by pseudostripy, B3LYP
+// and r3sus (MIT, https://github.com/pseudostripy/bbj_mod_sotfs), so that one isn't needed. As the
+// stick deadzone they go by a settings file (fixes.h) and work with the app closed.
+//
+// The jump: the game sets how far a jump goes from the running speed at that moment, 5.9 (shortest)
+// to 6.15 (longest). It takes that speed from the character's last movement, which is noisy, so now
+// and then a sprinting jump comes out short. Its animation has the same speed without the noise
+// (PlayerCtrl+0xF8 -> +0xF0 -> +0x3798). In PlayerGameParamCalculator's sum (rva 0x381db0 in Scholar
+// 1.03), that one goes in just before the noisy one is stored. Unlike the original, it's the speed of
+// the character that jumps, not always the player's.
+//
+// The logos: the game skips them itself when it comes back to the title screen, by a flag that says
+// they've been shown. It's set before the game starts.
+#include "common.h"
+#include "fixes.h"
+#include "MinHook.h"
+
+namespace pm {
+
+static Fixes g_fixes;
+
+static void read_fixes() {
+    char text[128];
+    if (read_data_file(L"fixes.txt", text, sizeof text)) fixes_parse(text, &g_fixes);
+}
+
+void fixes_early() {
+    read_fixes();
+    if (!g_fixes.logos) return;
+    uint8_t* p = find_pattern("33 C0 38 05 ?? ?? ?? ?? C6 05 ?? ?? ?? ?? 01 0F 95 C0 89 41 10");
+    if (!p) {
+        logf("logos: not found: unknown game version?");
+        return;
+    }
+    int32_t to;
+    memcpy(&to, p + 4, 4);
+    p[8 + to] = 1;
+    logf("logos: skipped");
+}
+
+// 0: not there; 1: there, the game's own code; 2: the original mod is in it already.
+static int find_jump(uint8_t** store) {
+    // addss, shufps, sqrtps, movaps [rsp+20],xmm0 (the store), call [rax+20], movss xmm6,[rsp+20]
+    uint8_t* p = find_pattern("F3 0F 58 C8 0F C6 C9 00 0F 51 C1 0F 29 44 24 20 FF 50 20 F3 0F 10 74 24 20");
+    if (p) {
+        *store = p + 11;
+        return 1;
+    }
+    // The mod's jump over the same 16 bytes.
+    return find_pattern("49 BA ?? ?? ?? ?? ?? ?? ?? ?? 41 FF E2 90 90 90 FF 50 20 F3 0F 10 74 24 20") ? 2 : 0;
+}
+
+static bool hook_jump(uint8_t* store) {
+    // The store is 5 bytes, just what MinHook replaces.
+    // MinHook wants a hook that can run already, and only then says where to go next.
+    uint8_t* code = (uint8_t*)VirtualAlloc(nullptr, JUMP_CODE_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    void* next = nullptr;
+    if (!code || MH_CreateHook(store, code, &next) != MH_OK) return false;
+    jump_code(code, next);
+    DWORD old;
+    return VirtualProtect(code, JUMP_CODE_SIZE, PAGE_EXECUTE_READ, &old) && FlushInstructionCache(GetCurrentProcess(), code, JUMP_CODE_SIZE);
+}
+
+void fixes_poll() {
+    static int found = -1;  // not looked for yet
+    static uint8_t* store;
+    static bool on;
+    static HANDLE signal;
+    read_fixes();
+    if (g_fixes.jump && found < 0) {
+        found = find_jump(&store);
+        if (found == 1 && !hook_jump(store)) found = 0, logf("jump fix: hook FAILED");
+        else if (found == 2) logf("jump fix: the Baby Jump mod is doing it");
+        else if (!found) logf("jump fix: not found: unknown game version?");
+    }
+    if (found == 1 && g_fixes.jump != on) {
+        const MH_STATUS st = g_fixes.jump ? MH_EnableHook(store) : MH_DisableHook(store);
+        if (st == MH_OK) {
+            on = g_fixes.jump;
+            logf("jump fix: %s", on ? "on" : "off");
+        } else {
+            found = 0;
+            logf("jump fix: couldn't be switched (%d)", (int)st);
+        }
+    }
+    signal_app(&signal, JUMPFIX_SIGNAL, on || (found == 2 && g_fixes.jump));
+}
+
+}  // namespace pm

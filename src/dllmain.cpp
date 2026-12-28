@@ -6,10 +6,11 @@ namespace pm {
 
 // The mod is on while its app (updater/, DS2Freecam-Update.exe) is open. The app holds a named
 // mutex, which Windows drops with it however it ends, so a crash or a shutdown can't leave the
-// mod on. With the app closed when the game starts, nothing in the game is hooked and this DLL
+// mod on. With the app closed when the game starts, none of that is hooked and this DLL
 // only passes the controller on; opening the app installs the hooks then. Closing it puts
 // everything back (overlay.cpp's frame()) and the hooks only pass through from there on.
-// The stick deadzone (deadzone.cpp) is apart from this: if it's on, it works with the app closed too.
+// The stick deadzone (deadzone.cpp), the jump fix and the logo skip (fixes.cpp) are apart from this:
+// if they're on, they work with the app closed too.
 static bool g_mh_ok, g_early;
 static ULONGLONG g_loaded_at;
 static volatile bool g_on;
@@ -27,11 +28,17 @@ static bool app_open() {
 
 uintptr_t game_base() { return (uintptr_t)GetModuleHandleW(nullptr); }
 
+// What works by its own settings, whether the app is open or not.
+static void settings_poll() {
+    deadzone_poll();
+    fixes_poll();
+}
+
 static DWORD WINAPI init_thread(void*) {
     if (!g_mh_ok) return 0;
     if (!g_early) {
         logf("the app is closed: standing by");
-        for (;; deadzone_poll()) {
+        for (;; settings_poll()) {
             Sleep(500);  // first: the game's import isn't touched before it has started
             if (app_open()) break;
         }
@@ -57,14 +64,14 @@ static DWORD WINAPI init_thread(void*) {
     if (!g_early) {
         // The game's own swap chain wasn't caught as it was made: find Present the other way,
         // no sooner than overlay_thread would.
-        while (GetTickCount64() - g_loaded_at < 30000) Sleep(500), deadzone_poll();
+        while (GetTickCount64() - g_loaded_at < 30000) Sleep(500), settings_poll();
         overlay_init_late();
     }
 #ifdef PM_DEV
     devchan_start();
 #endif
     for (;; Sleep(300)) {
-        deadzone_poll();
+        settings_poll();
         bool open = app_open();
         if (open == g_on) continue;
         g_on = open;
@@ -82,6 +89,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
 #define FC_VERSION "dev"
 #endif
         pm::logf("DS2 Freecam %s loaded (based on DS2 Photo Mode by reeleese), game base %p", FC_VERSION, (void*)pm::game_base());
+        pm::fixes_early();
         // The swap-chain hook goes in now, before the game's code runs and makes its factory
         // (only exports of dxgi.dll, which is loaded: the game imports it).
         pm::g_mh_ok = MH_Initialize() == MH_OK;

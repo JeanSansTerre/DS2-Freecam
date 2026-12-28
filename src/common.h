@@ -11,6 +11,8 @@ namespace pm {
 void log_init(HMODULE self);
 void logf(const char* fmt, ...);
 const wchar_t* data_dir();  // %LOCALAPPDATA%\ds2-photo-mode\ (trailing backslash), or "" if none
+bool read_data_file(const wchar_t* name, char* text, size_t n);  // a small text file in there, as the app writes them
+bool signal_app(HANDLE* held, const wchar_t* name, bool on);     // holds or drops a mutex the app looks for; true: newly held
 
 // xinput_proxy.cpp
 bool xinput_init();
@@ -22,6 +24,10 @@ DWORD real_get_state(DWORD user, XINPUT_STATE* st);  // the pad as it really is
 void deadzone_poll();  // init_thread, twice a second or so: its settings file, and the sign for the app
 LONG deadzone_before(XINPUT_GAMEPAD* g);         // what the game is about to read: drops small movements...
 void deadzone_after(XINPUT_GAMEPAD* g, LONG s);  // ...and, after our own changes, steps past the game's deadzone
+
+// fixes.cpp: the jump fix and the logo skip, also with the app closed
+void fixes_early();  // DllMain, before the game runs: the logos
+void fixes_poll();   // init_thread, as deadzone_poll: the jump
 
 // input.cpp: the pad as photo mode sees it, read once per frame on the render thread.
 struct Pad {
