@@ -84,6 +84,11 @@ armour, weapons and shadow, in every camera mode, and brings them back. Only the
 still there, so the area around stays loaded, and enemies can still see and hit it. It stays hidden through loading
 screens, and is back when the game restarts.
 
+**Save a look** (a first version, not yet tried in game): on the character creation screen, **L3+X** or **F1** saves
+the character's whole look, face and body, and **L3+Y** or **F2** puts it back on another character there. Gender
+comes with it; name, class and gift stay as you chose them. One look is kept, in `%LOCALAPPDATA%\ds2-freecam\look.txt`.
+The shortcuts do nothing anywhere else in the game.
+
 **Play as nearest NPC** (Misc tab, a first version, not yet tried in game) lets you walk as an NPC standing within
 15 m: the left stick walks and B runs, as the camera on screen sees it (ZQSD and Space on the keyboard). Your own
 character is hidden and brought along, so the camera and the area follow. There are no attacks. While you play as

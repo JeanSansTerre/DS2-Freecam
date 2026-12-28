@@ -200,6 +200,7 @@ static void filter(DWORD user, XINPUT_STATE* st, bool deadzone) {
     }
     shots_hide_from_game(user, &st->Gamepad.wButtons);  // X + D-pad, and the shot menu's buttons
     npc_hide_from_game(&st->Gamepad.wButtons);
+    look_hide_from_game(&st->Gamepad.wButtons);
 }
 
 // What the game itself reads. The deadzone goes only here, not in the other readers above: applied

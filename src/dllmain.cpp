@@ -56,6 +56,7 @@ static DWORD WINAPI init_thread(void*) {
     pose_init();
     position_init();
     hide_init();
+    look_init();
     npc_init();
     npcpose_init();
     spot_init();
