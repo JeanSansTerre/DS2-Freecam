@@ -550,7 +550,7 @@ static void paint(HWND w) {
 
     lamp_row(row_at(FIX_TOP, 0), g_fixes.jump, std::wstring(L"Baby jump fix") + state(g_fixes.jump, g_jump_working));
     lamp_row(row_at(FIX_TOP, 1), g_fixes.logos, g_fixes.logos ? L"Startup logos skipped" : L"Startup logos shown");
-    lamp_row(row_at(FIX_TOP, 2), g_fixes.offline, g_fixes.offline ? L"Game starts offline, Steam stays online" : L"Game goes online with Steam");
+    lamp_row(row_at(FIX_TOP, 2), g_fixes.offline, g_fixes.offline ? L"Game starts offline" : L"Game goes online with Steam");
     draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 3 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
