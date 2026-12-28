@@ -69,18 +69,18 @@ void fixes_poll() {
     read_fixes();
     if (g_fixes.jump && found < 0) {
         found = find_jump(&store);
-        if (found == 1 && !hook_jump(store)) found = 0, logf("jump fix: hook FAILED");
-        else if (found == 2) logf("jump fix: the Baby Jump mod is doing it");
-        else if (!found) logf("jump fix: not found: unknown game version?");
+        if (found == 1 && !hook_jump(store)) found = 0, logf("baby jump fix: hook FAILED");
+        else if (found == 2) logf("baby jump fix: the Baby Jump mod is doing it");
+        else if (!found) logf("baby jump fix: not found: unknown game version?");
     }
     if (found == 1 && g_fixes.jump != on) {
         const MH_STATUS st = g_fixes.jump ? MH_EnableHook(store) : MH_DisableHook(store);
         if (st == MH_OK) {
             on = g_fixes.jump;
-            logf("jump fix: %s", on ? "on" : "off");
+            logf("baby jump fix: %s", on ? "on" : "off");
         } else {
             found = 0;
-            logf("jump fix: couldn't be switched (%d)", (int)st);
+            logf("baby jump fix: couldn't be switched (%d)", (int)st);
         }
     }
     signal_app(&signal, JUMPFIX_SIGNAL, on || (found == 2 && g_fixes.jump));

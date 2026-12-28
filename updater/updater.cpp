@@ -547,7 +547,7 @@ static void paint(HWND w) {
     draw_text(dc, g_font, DIM, L"Works in normal play, also with this window closed.", {l, px(DZ_TOP + 3 * DZ_ROW - 2), r, px(DZ_TOP + DZ_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
-    lamp_row(row_at(FIX_TOP, 0), g_fixes.jump, std::wstring(L"Jump fix") + state(g_fixes.jump, g_jump_working));
+    lamp_row(row_at(FIX_TOP, 0), g_fixes.jump, std::wstring(L"Baby jump fix") + state(g_fixes.jump, g_jump_working));
     lamp_row(row_at(FIX_TOP, 1), g_fixes.logos, g_fixes.logos ? L"Startup logos skipped" : L"Startup logos shown");
     draw_text(dc, g_font, DIM, L"No random short jumps. Also with this window closed.", {l, px(FIX_TOP + 2 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
