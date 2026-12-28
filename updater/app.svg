@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- The drawing behind app.ico, whose small sizes have the viewfinder lines set on whole pixels. -->
+  <rect width="100" height="100" rx="20" fill="#1b1917"/>
+  <path d="M16 34V16H34M66 16H84V34M84 66V84H66M34 84H16V66" fill="none" stroke="#f08a2c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M52 22C55 36 71 43 71 59C71 71 62 78 50 78C38 78 29 71 29 59C29 50 35 46 38 38C41 42 43 45 44 48C50 41 53 32 52 22Z" fill="#f08a2c"/>
+  <path d="M51 50C53 57 59 60 59 67C59 73 55 76 50 76C45 76 41 73 41 67C41 61 48 58 51 50Z" fill="#1b1917"/>
+</svg>
