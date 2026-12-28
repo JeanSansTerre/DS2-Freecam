@@ -1,4 +1,4 @@
-// Native checks of the jump fix and the logo skip (src/fixes.h).
+// Native checks of the jump fix and the settings (src/fixes.h).
 #include "fixes.h"
 using namespace pm;
 static int fails;
@@ -35,12 +35,13 @@ static void run_tests() {}
 int main() {
     run_tests();
     Fixes f, r;
-    check(f.jump && f.logos, "both on without a file");
+    check(f.jump && f.logos && f.offline, "all on without a file");
     char t[128];
-    f.jump = false;
+    f.jump = f.offline = false;
     fixes_format(f, t, sizeof t);
-    check(fixes_parse(t, &r) && !r.jump && r.logos, "the settings come back as saved");
+    check(fixes_parse(t, &r) && !r.jump && r.logos && !r.offline, "the settings come back as saved");
     check(!fixes_parse("jumpfix=1\nskip", &r) && !r.jump, "half a file changes nothing");
+    check(fixes_parse("jumpfix=0\nskiplogos=0\n", &r) && !r.logos && r.offline, "an older file: offline is on");
     if (!fails) printf("fixes ok\n");
     return fails;
 }

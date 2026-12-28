@@ -1,5 +1,5 @@
 // The DS2 Freecam app: a small window, in the look of the in-game panels (src/ui.cpp), that turns
-// the mod on, starts the game, installs the newest build, sets the stick deadzone and two small fixes, and lists the controls.
+// the mod on, starts the game, installs the newest build, sets the stick deadzone and a few small fixes, and lists the controls.
 //
 // Put DS2Freecam-Update.exe in the game folder, next to DarkSoulsII.exe. The Update button asks
 // GitHub for the latest release of the (public) DS2-Freecam repository, downloads its files and
@@ -12,8 +12,8 @@
 // whatever ended it, so the mod can't stay on by accident. Minimised counts as open.
 //
 // The stick deadzone is for playing normally, so it's apart from that: it's kept in deadzone.txt
-// (src/deadzone.h), which the DLL goes by whether this is open or not. So are the jump fix and the
-// logo skip, in fixes.txt (src/fixes.h).
+// (src/deadzone.h), which the DLL goes by whether this is open or not. So are the jump fix, the
+// logo skip and starting offline, in fixes.txt (src/fixes.h).
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
 #define UNICODE
@@ -41,12 +41,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[2];
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[3];
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -195,7 +195,7 @@ static bool held_by_game(const wchar_t* signal) {
     return true;
 }
 
-// ---- the jump fix and the logo skip
+// ---- the jump fix, the logo skip and starting offline
 static pm::Fixes g_fixes;
 static bool g_jump_working;  // it's in place in the running game
 
@@ -338,7 +338,7 @@ static int px(int v) { return MulDiv(v, g_dpi, 96); }
 static const int MARGIN = 20, LEFT_W = 440, BUTTON_TOP = 92, BIG_H = 46, SMALL_H = 34, GAP = 10;
 static const int DZ_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 22, DZ_ROW = 34, DZ_H = 3 * DZ_ROW + 24;  // the deadzone's part
 static const int STEP_W = 34, VALUE_W = 56, STEP_X = MARGIN + LEFT_W - 2 * STEP_W - VALUE_W;
-static const int FIX_TOP = DZ_TOP + DZ_H + 11, FIX_H = 2 * DZ_ROW + 24;  // the jump fix and the logos
+static const int FIX_TOP = DZ_TOP + DZ_H + 11, FIX_H = 3 * DZ_ROW + 24;  // the jump fix, the logos and offline
 static const int NOTE_TOP = FIX_TOP + FIX_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
 
 static std::wstring settings_path() { return g_data + L"app.txt"; }
@@ -467,6 +467,7 @@ static void refresh_buttons() {
     }
     set_button(g_fix[0], g_fixes.jump ? L"Turn off" : L"Turn on", true);
     set_button(g_fix[1], g_fixes.logos ? L"Turn off" : L"Turn on", true);
+    set_button(g_fix[2], g_fixes.offline ? L"Turn off" : L"Turn on", true);
     const bool dz = g_dz.on && held_by_game(DEADZONE_SIGNAL), jump = g_fixes.jump && held_by_game(JUMPFIX_SIGNAL);
     if (dz != g_dz_working || jump != g_jump_working) {
         g_dz_working = dz;
@@ -549,7 +550,8 @@ static void paint(HWND w) {
 
     lamp_row(row_at(FIX_TOP, 0), g_fixes.jump, std::wstring(L"Baby jump fix") + state(g_fixes.jump, g_jump_working));
     lamp_row(row_at(FIX_TOP, 1), g_fixes.logos, g_fixes.logos ? L"Startup logos skipped" : L"Startup logos shown");
-    draw_text(dc, g_font, DIM, L"No random short jumps. Also with this window closed.", {l, px(FIX_TOP + 2 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
+    lamp_row(row_at(FIX_TOP, 2), g_fixes.offline, g_fixes.offline ? L"Game starts offline, Steam stays online" : L"Game goes online with Steam");
+    draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 3 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
     draw_text(dc, g_font, DIM, g_note, {l, px(NOTE_TOP), r, px(NOTE_TOP + NOTE_H)}, DT_WORDBREAK);
@@ -620,11 +622,12 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (!save_deadzone()) note(L"Couldn't save the deadzone.");
             refresh_buttons();
             InvalidateRect(w, nullptr, FALSE);
-        } else if (LOWORD(wp) == ID_JUMP || LOWORD(wp) == ID_LOGOS) {
-            bool& on = LOWORD(wp) == ID_JUMP ? g_fixes.jump : g_fixes.logos;
+        } else if (LOWORD(wp) >= ID_JUMP && LOWORD(wp) <= ID_OFFLINE) {
+            bool& on = LOWORD(wp) == ID_JUMP ? g_fixes.jump : LOWORD(wp) == ID_LOGOS ? g_fixes.logos : g_fixes.offline;
             on = !on;
             if (!save_fixes()) note(L"Couldn't save the setting.");
             else if (LOWORD(wp) == ID_LOGOS && g_running) note(L"The logos: from the next time the game starts.");
+            else if (LOWORD(wp) == ID_OFFLINE && g_running) note(L"Offline or online: from the next time the game starts.");
             refresh_buttons();
             InvalidateRect(w, nullptr, FALSE);
         }
@@ -722,7 +725,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_dz_on = button(MARGIN + LEFT_W - 100, DZ_TOP, 100, 30, ID_DZ_ON);
     for (int i = 0; i < 4; i++)
         g_dz_step[i] = button(i % 2 ? MARGIN + LEFT_W - STEP_W : STEP_X, DZ_TOP + (1 + i / 2) * DZ_ROW, STEP_W, 30, ID_DEAD_LESS + i);
-    for (int i = 0; i < 2; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
+    for (int i = 0; i < 3; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
     refresh_buttons();
     show_start_note();
     fit_window(true);

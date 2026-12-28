@@ -9,7 +9,7 @@ namespace pm {
 // mod on. With the app closed when the game starts, none of that is hooked and this DLL
 // only passes the controller on; opening the app installs the hooks then. Closing it puts
 // everything back (overlay.cpp's frame()) and the hooks only pass through from there on.
-// The stick deadzone (deadzone.cpp), the jump fix and the logo skip (fixes.cpp) are apart from this:
+// The stick deadzone (deadzone.cpp), the jump fix, the logo skip and starting offline (fixes.cpp) are apart from this:
 // if they're on, they work with the app closed too.
 static bool g_mh_ok, g_early;
 static ULONGLONG g_loaded_at;

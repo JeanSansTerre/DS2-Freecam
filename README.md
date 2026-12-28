@@ -20,7 +20,7 @@ Based on [DS2 Photo Mode](https://github.com/reeleese/DS2-Photo-Mode) by reelees
 **The mod is on while this window is open** (minimised is fine) and off when it's closed. That also works
 while the game is running: open it and the mod starts within a second or so (up to half a minute if the game
 has only just started); close it and the game is back to normal, with the world running, the normal camera and
-all its buttons. With the window closed the DLL in the game folder only passes the controller on, with the stick deadzone, baby jump fix and logo skip below if they're on. If the app
+all its buttons. With the window closed the DLL in the game folder only passes the controller on, with the stick deadzone, baby jump fix, logo skip and offline start below if they're on. If the app
 is killed or the PC shuts down, the mod is off too.
 
 To remove the mod for good, delete `xinput1_3.dll` from the game folder.
@@ -38,15 +38,18 @@ It's for playing normally: it's saved, and **it works with the app closed too**,
 DLL redirects the game's own controller read, also with the app closed. Changes work at once, with the game running. The app says "working in game" once the game has
 really read the sticks through it. The first time, the app takes over the values of a `Durazno.INI` in the game folder.
 
-## Baby jump fix and startup logos
+## Baby jump fix, startup logos and starting offline
 
-Two small fixes that do what the SotFS BabyJump & No-logo mod does, so its `dinput8.dll` isn't needed. Both are on from the
-first install, are saved, and **work with the app closed too**. The app turns each on or off.
+Three small fixes, on from the first install. They're saved and **work with the app closed too**. The app turns each on or off.
+The first two do what the SotFS BabyJump & No-logo mod does, so its `dinput8.dll` isn't needed.
 
 - **Baby jump fix**: the length of a jump comes from the running speed at that moment, which the game reads from a noisy source,
   so a sprinting jump sometimes comes out short for no reason. With the fix the game uses a steady reading of the same
   speed. It works at once, with the game running. If the BabyJump mod itself is installed too, ours leaves the jump to it.
 - **Startup logos**: skipped when the game starts. A change counts from the next start.
+- **Start offline**: the game behaves as if Steam were in offline mode, so it doesn't try to reach its servers and there's no
+  connection attempt to cancel. Steam stays online, for friends, downloads and achievements. Turn it off to play online. A
+  change counts from the next start.
 
 ## Using it (Scholar 1.03)
 
