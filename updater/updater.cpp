@@ -1,5 +1,5 @@
 // The DS2 Freecam app: a small window, in the look of the in-game panels (src/ui.cpp), that turns
-// the mod on, starts the game, installs the newest build and lists the controls.
+// the mod on, starts the game, installs the newest build, sets the stick deadzone and lists the controls.
 //
 // Put DS2Freecam-Update.exe in the game folder, next to DarkSoulsII.exe. The Update button asks
 // GitHub for the latest release of the (public) DS2-Freecam repository, downloads its files and
@@ -10,6 +10,9 @@
 // The mod is on while this window is open. It holds a named mutex that the mod's DLL looks for
 // (src/dllmain.cpp), also while the game runs. Windows drops the mutex when this program ends,
 // whatever ended it, so the mod can't stay on by accident. Minimised counts as open.
+//
+// The stick deadzone is for playing normally, so it's apart from that: it's kept in deadzone.txt
+// (src/deadzone.h), which the DLL goes by whether this is open or not.
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
 #define UNICODE
@@ -25,6 +28,7 @@
 #include <vector>
 #include "controls.h"
 #include "uifont.h"
+#include "../src/deadzone.h"
 
 #ifndef FC_VERSION
 #define FC_VERSION "dev"
@@ -35,12 +39,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls;
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4];
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -155,6 +159,36 @@ static void undo_turned_off() {
 }
 
 static const wchar_t* GAME = L"DarkSoulsII.exe";
+
+// ---- the stick deadzone
+static pm::Deadzone g_dz;
+static bool g_dz_working;  // the game's sticks are going through it now
+
+static bool save_deadzone() {
+    char text[128];
+    pm::deadzone_format(g_dz, text, sizeof text);
+    const std::wstring path = g_data + L"deadzone.txt", fresh = path + L".new";
+    return write_file(fresh, text) && MoveFileExW(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);  // whole or not at all
+}
+// The first time, the values of a Durazno beside us (the mod this replaces) are taken over, and on.
+static void load_deadzone() {
+    std::string s;
+    if (read_file(g_data + L"deadzone.txt", s) && pm::deadzone_parse(s.c_str(), &g_dz)) return;
+    const std::wstring ini = g_dir + L"Durazno.INI";
+    const int dead = (int)GetPrivateProfileIntW(L"Controller0", L"L_Deadzone", 0, ini.c_str());  // in thousandths
+    const int anti = (int)GetPrivateProfileIntW(L"Controller0", L"L_AntiDeadzone", 0, ini.c_str());
+    if (anti <= 0) return;
+    g_dz.on = true;
+    g_dz.dead = pm::deadzone_clamp((dead + 5) / 10);
+    g_dz.anti = pm::deadzone_clamp((anti + 5) / 10);
+    save_deadzone();
+}
+static bool deadzone_working() {
+    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, DEADZONE_SIGNAL);
+    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
+    CloseHandle(h);
+    return true;
+}
 
 static bool game_running() {
     HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -283,7 +317,9 @@ static std::wstring g_note;          // the line under the buttons
 
 static int px(int v) { return MulDiv(v, g_dpi, 96); }
 static const int MARGIN = 20, LEFT_W = 440, BUTTON_TOP = 92, BIG_H = 46, SMALL_H = 34, GAP = 10;
-static const int NOTE_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
+static const int DZ_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 22, DZ_ROW = 34, DZ_H = 3 * DZ_ROW + 24;  // the deadzone's part
+static const int STEP_W = 34, VALUE_W = 56, STEP_X = MARGIN + LEFT_W - 2 * STEP_W - VALUE_W;
+static const int NOTE_TOP = DZ_TOP + DZ_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
 
 static std::wstring settings_path() { return g_data + L"app.txt"; }
 static void load_settings() {
@@ -404,6 +440,16 @@ static void refresh_buttons() {
                !g_running && !g_launched);
     set_button(g_update, g_updating ? L"Updating..." : L"Update", !g_updating);
     set_button(g_controls, g_open ? L"Hide controls" : L"Show controls", true);
+    set_button(g_dz_on, g_dz.on ? L"Turn off" : L"Turn on", true);
+    for (int i = 0; i < 4; i++) {
+        const int v = i < 2 ? g_dz.dead : g_dz.anti;
+        set_button(g_dz_step[i], i % 2 ? L"+" : L"-", i % 2 ? v < pm::DEADZONE_MAX : v > 0);
+    }
+    const bool working = g_dz.on && deadzone_working();
+    if (working != g_dz_working) {
+        g_dz_working = working;
+        InvalidateRect(g_wnd, nullptr, FALSE);
+    }
 }
 
 static void show_start_note() {
@@ -446,9 +492,38 @@ static void paint(HWND w) {
     draw_text(dc, g_font, on ? TEXT : DIM,
               !here       ? L"Not installed yet"
               : !g_signal ? L"Off: something went wrong. Open this window again."
-                          : L"On while this window is open, or minimised",
+                          : L"Free camera on while this window is open",
               {l + px(18), px(52), r, px(76)}, DT_SINGLELINE | DT_VCENTER);
     draw_box(dc, {l, px(60), l + px(9), px(69)}, on ? ACCENT : BG, on ? ACCENT : DIM, px(9));
+
+    // The deadzone: whether it's on and, with the game open, whether the game is getting it.
+    HPEN line = CreatePen(PS_SOLID, 1, LINE);
+    HGDIOBJ was_pen = SelectObject(dc, line);
+    for (int y : {DZ_TOP - 11, DZ_TOP + DZ_H}) MoveToEx(dc, l, px(y), nullptr), LineTo(dc, r, px(y));
+    SelectObject(dc, was_pen);
+    DeleteObject(line);
+    auto row = [&](int i) { return RECT{l, px(DZ_TOP + i * DZ_ROW), r, px(DZ_TOP + (i + 1) * DZ_ROW - 4)}; };
+    RECT rc = row(0);
+    const int mid = (rc.top + rc.bottom) / 2;
+    draw_box(dc, {l, mid - px(4), l + px(9), mid - px(4) + px(9)}, g_dz.on ? ACCENT : BG, g_dz.on ? ACCENT : DIM, px(9));
+    rc.left += px(18);
+    draw_text(dc, g_font, g_dz.on ? TEXT : DIM,
+              !g_dz.on       ? L"Stick deadzone off"
+              : g_dz_working ? L"Stick deadzone on, working in game"
+              : g_running    ? L"Stick deadzone on, not in game yet"
+                             : L"Stick deadzone on",
+              rc, DT_SINGLELINE | DT_VCENTER);
+    const wchar_t* names[2] = {L"Deadzone", L"Anti-deadzone (linear)"};
+    for (int i = 0; i < 2; i++) {
+        rc = row(i + 1);
+        draw_text(dc, g_font, DIM, names[i], rc, DT_SINGLELINE | DT_VCENTER);
+        rc.left = px(STEP_X + STEP_W);
+        rc.right = rc.left + px(VALUE_W);
+        draw_text(dc, g_font, g_dz.on ? TEXT : DIM, std::to_wstring(i ? g_dz.anti : g_dz.dead) + L"%", rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    }
+    draw_text(dc, g_font, DIM, L"Works in normal play, also with this window closed.", {l, px(DZ_TOP + 3 * DZ_ROW - 2), r, px(DZ_TOP + DZ_H - 4)},
+              DT_SINGLELINE | DT_VCENTER);
+
     draw_text(dc, g_font, DIM, g_note, {l, px(NOTE_TOP), r, px(NOTE_TOP + NOTE_H)}, DT_WORDBREAK);
     if (g_open)
         for (const Text& t : g_texts) draw_text(dc, g_font, t.color, t.s, t.rc, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
@@ -506,6 +581,17 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             save_settings();
             refresh_buttons();
             fit_window(false);
+        } else if (LOWORD(wp) >= ID_DZ_ON && LOWORD(wp) <= ID_ANTI_MORE) {
+            const int id = LOWORD(wp), by = id == ID_DEAD_MORE || id == ID_ANTI_MORE ? 1 : -1;
+            if (id == ID_DZ_ON) {
+                g_dz.on = !g_dz.on;
+            } else {
+                int& v = id <= ID_DEAD_MORE ? g_dz.dead : g_dz.anti;
+                v = pm::deadzone_clamp(v + by);
+            }
+            if (!save_deadzone()) note(L"Couldn't save the deadzone.");
+            refresh_buttons();
+            InvalidateRect(w, nullptr, FALSE);
         }
         break;
     case WM_TIMER: refresh_buttons(); break;
@@ -557,6 +643,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     undo_turned_off();
     hold_mutex();
     load_settings();
+    load_deadzone();
 
     HDC dc = GetDC(nullptr);
     g_dpi = GetDeviceCaps(dc, LOGPIXELSY);
@@ -592,6 +679,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_launch = button(MARGIN, BUTTON_TOP, LEFT_W, BIG_H, ID_LAUNCH);
     g_update = button(MARGIN, second, half, SMALL_H, ID_UPDATE);
     g_controls = button(MARGIN + half + GAP, second, half, SMALL_H, ID_CONTROLS);
+    g_dz_on = button(MARGIN + LEFT_W - 100, DZ_TOP, 100, 30, ID_DZ_ON);
+    for (int i = 0; i < 4; i++)
+        g_dz_step[i] = button(i % 2 ? MARGIN + LEFT_W - STEP_W : STEP_X, DZ_TOP + (1 + i / 2) * DZ_ROW, STEP_W, 30, ID_DEAD_LESS + i);
     refresh_buttons();
     show_start_note();
     fit_window(true);

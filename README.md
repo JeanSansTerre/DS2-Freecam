@@ -20,10 +20,23 @@ Based on [DS2 Photo Mode](https://github.com/reeleese/DS2-Photo-Mode) by reelees
 **The mod is on while this window is open** (minimised is fine) and off when it's closed. That also works
 while the game is running: open it and the mod starts within a second or so (up to half a minute if the game
 has only just started); close it and the game is back to normal, with the world running, the normal camera and
-all its buttons. With the window closed the DLL in the game folder only passes the controller on. If the app
+all its buttons. With the window closed the DLL in the game folder only passes the controller on, with the stick deadzone below if you turned it on. If the app
 is killed or the PC shuts down, the mod is off too.
 
 To remove the mod for good, delete `xinput1_3.dll` from the game folder.
+
+## Stick deadzone
+
+The game ignores small stick movements, a lot of them. The app's **Stick deadzone** evens that out, as the Durazno mod does
+with its LinearADZ on, so Durazno isn't needed (its `xinput1_3.dll` can't be installed together with this one).
+
+- **Deadzone**: how much of the stick's middle does nothing. Raise it if the character or camera drifts by itself.
+- **Anti-deadzone**: where the game starts to notice the stick. Lower it if the smallest push already moves too much,
+  raise it if there's still a dead middle.
+
+It's for playing normally: it's saved, and **it works with the app closed too**, until you turn it off. While it's on, the
+DLL redirects the game's own controller read, also with the app closed. Changes work at once, with the game running. The app says "working in game" once the game has
+really read the sticks through it. The first time, the app takes over the values of a `Durazno.INI` in the game folder.
 
 ## Using it (Scholar 1.03)
 
@@ -94,7 +107,7 @@ The log is in `%LOCALAPPDATA%\ds2-freecam\photo-mode.log`. Send it along when so
    turn (45 to 720 degrees) and a direction; they always look at the centre. While a shot plays you can keep playing: the menu's Walking row
    (Steady, the default) keeps walking by the game's camera as it was when the shot started, so the
    shot's moving view doesn't turn your character, with the controller or the keyboard alike (the
-   direction is turned inside the game, after its stick deadzone and its keys); Follows the shot walks relative to the shot's view; On the spot (not yet tried in game) makes
+   direction is turned inside the game, after its stick deadzone and its keys); Follows the shot walks relative to the shot's view; On the spot makes
    the character walk or run by itself without leaving its place, facing the way it did when the shot started, for as
    long as the shot plays. The next row sets the pace, from 10% (slowest) to 100% (a full run). It does nothing while a pose is on.
 3. Saved shots, grouped by map: list, replay, rename, delete. The Saved shots row lists every

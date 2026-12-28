@@ -2,7 +2,7 @@
 // XInputSetState (ordinal 3) from xinput1_3.dll, so a DLL of that name in the game
 // folder loads with the game (under Proton, add the launch option
 // WINEDLLOVERRIDES="xinput1_3=n,b" %command%). Every call goes on to the system XInput;
-// while photo mode is on the game gets a neutral pad.
+// while photo mode is on the game gets a neutral pad. The stick deadzone (deadzone.cpp) goes in here too.
 #include "common.h"
 #include "shots.h"
 #include "MinHook.h"
@@ -45,7 +45,7 @@ volatile LONG g_proxy_calls, g_sys_calls;
 volatile LONG g_game_reads;
 static GetStateFn o_game_read;
 static thread_local bool g_in_game_read;  // the inner functions leave the filtering to it
-static void filter(DWORD user, XINPUT_STATE* st);
+static void filter(DWORD user, XINPUT_STATE* st, bool deadzone = false);
 static GetStateFn o_sys14, o_sys14ex, o_sys910;
 static DWORD WINAPI hk_sys14(DWORD u, XINPUT_STATE* st) {
     InterlockedIncrement(&g_sys_calls);
@@ -114,18 +114,21 @@ bool xinput_init() {
     return p_get_state != nullptr;
 }
 
-static void filter(DWORD user, XINPUT_STATE* st);
+static void game_pad(DWORD user, XINPUT_STATE* st);
 static DWORD WINAPI hk_game_read(DWORD user, XINPUT_STATE* st) {
     InterlockedIncrement(&g_game_reads);
     g_in_game_read = true;
     DWORD r = o_game_read(user, st);
     g_in_game_read = false;
-    if (r == ERROR_SUCCESS && st) filter(user, st);
+    if (r == ERROR_SUCCESS && st) game_pad(user, st);
     return r;
 }
 
 // The game imports XInputGetState by ordinal (2) from xinput1_3.dll.
-static void hook_game_import() {
+void xinput_game_hook() {
+    static bool tried;  // init_thread only
+    if (tried) return;
+    tried = true;
     uint8_t* b = (uint8_t*)game_base();
     auto* nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
     const IMAGE_DATA_DIRECTORY& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
@@ -151,7 +154,7 @@ static void hook_game_import() {
 
 void xinput_hooks() {
     hook_system_xinput();
-    hook_game_import();
+    xinput_game_hook();
 }
 
 DWORD real_get_state(DWORD user, XINPUT_STATE* st) {
@@ -163,7 +166,7 @@ DWORD real_get_state(DWORD user, XINPUT_STATE* st) {
 // the pad as it is, less our L3+R3, L3+A and L3+LB (LB pressed while L3 is held). A button that was ours stays hidden until it's let
 // go (or closing the shot menu with B would dodge). L3+Y goes through: it's DebugManager's camera
 // modes (its debug dash, L3+R3, is taken over). R3+D-pad is in shots.cpp.
-static void filter(DWORD user, XINPUT_STATE* st) {
+static void filter(DWORD user, XINPUT_STATE* st, bool deadzone) {
     if (!mod_on()) return;
     static volatile WORD hidden_by[XUSER_MAX_COUNT];  // per pad: an idle second pad mustn't clear it
     volatile WORD& hidden = hidden_by[user % XUSER_MAX_COUNT];
@@ -191,12 +194,20 @@ static void filter(DWORD user, XINPUT_STATE* st) {
         float x = st->Gamepad.sThumbLX, y = st->Gamepad.sThumbLY;
         auto clamp16 = [](float v) { return (SHORT)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); };
         float tx = m[0] * x + m[1] * y, ty = m[2] * x + m[3] * y;
-        stick_undeadzone(tx, ty, (float)XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);  // so the game's per-axis deadzone doesn't snap it
+        if (!deadzone) stick_undeadzone(tx, ty, (float)XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);  // so the game's per-axis deadzone doesn't snap it
         st->Gamepad.sThumbLX = clamp16(tx);
         st->Gamepad.sThumbLY = clamp16(ty);
     }
     shots_hide_from_game(user, &st->Gamepad.wButtons);  // X + D-pad, and the shot menu's buttons
     npc_hide_from_game(&st->Gamepad.wButtons);
+}
+
+// What the game itself reads. The deadzone goes only here, not in the other readers above: applied
+// twice it would grow.
+static void game_pad(DWORD user, XINPUT_STATE* st) {
+    const LONG dz = deadzone_before(&st->Gamepad);
+    filter(user, st, dz != 0);
+    deadzone_after(&st->Gamepad, dz);
 }
 
 }  // namespace pm
