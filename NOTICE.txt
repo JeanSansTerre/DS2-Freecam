@@ -9,3 +9,5 @@ DS2 Freecam
 Modified from DS2 Photo Mode 1.3.1 (https://github.com/reeleese/DS2-Photo-Mode) by
 JeanSansTerre, with Claude by Anthropic. Changes: world freeze (src/freeze.cpp), the updater
 (updater/), build and release workflow, renamed data folder.
+The jump fix and logo skip (src/fixes.cpp) are based on the SotFS BabyJump & No-logo Mod by
+pseudostripy, B3LYP and r3sus (MIT, https://github.com/pseudostripy/bbj_mod_sotfs).

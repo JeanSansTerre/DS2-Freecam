@@ -1,5 +1,5 @@
 // The DS2 Freecam app: a small window, in the look of the in-game panels (src/ui.cpp), that turns
-// the mod on, starts the game, installs the newest build, sets the stick deadzone and lists the controls.
+// the mod on, starts the game, installs the newest build, sets the stick deadzone and two small fixes, and lists the controls.
 //
 // Put DS2Freecam-Update.exe in the game folder, next to DarkSoulsII.exe. The Update button asks
 // GitHub for the latest release of the (public) DS2-Freecam repository, downloads its files and
@@ -12,7 +12,8 @@
 // whatever ended it, so the mod can't stay on by accident. Minimised counts as open.
 //
 // The stick deadzone is for playing normally, so it's apart from that: it's kept in deadzone.txt
-// (src/deadzone.h), which the DLL goes by whether this is open or not.
+// (src/deadzone.h), which the DLL goes by whether this is open or not. So are the jump fix and the
+// logo skip, in fixes.txt (src/fixes.h).
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
 #define UNICODE
@@ -29,6 +30,7 @@
 #include "controls.h"
 #include "uifont.h"
 #include "../src/deadzone.h"
+#include "../src/fixes.h"
 
 #ifndef FC_VERSION
 #define FC_VERSION "dev"
@@ -39,12 +41,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4];
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[2];
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -164,11 +166,14 @@ static const wchar_t* GAME = L"DarkSoulsII.exe";
 static pm::Deadzone g_dz;
 static bool g_dz_working;  // the game's sticks are going through it now
 
+static bool save_for_game(const wchar_t* name, const char* text) {
+    const std::wstring path = g_data + name, fresh = path + L".new";
+    return write_file(fresh, text) && MoveFileExW(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);  // whole or not at all
+}
 static bool save_deadzone() {
     char text[128];
     pm::deadzone_format(g_dz, text, sizeof text);
-    const std::wstring path = g_data + L"deadzone.txt", fresh = path + L".new";
-    return write_file(fresh, text) && MoveFileExW(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);  // whole or not at all
+    return save_for_game(L"deadzone.txt", text);
 }
 // The first time, the values of a Durazno beside us (the mod this replaces) are taken over, and on.
 static void load_deadzone() {
@@ -183,11 +188,25 @@ static void load_deadzone() {
     g_dz.anti = pm::deadzone_clamp((anti + 5) / 10);
     save_deadzone();
 }
-static bool deadzone_working() {
-    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, DEADZONE_SIGNAL);
+static bool held_by_game(const wchar_t* signal) {
+    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, signal);
     if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
     CloseHandle(h);
     return true;
+}
+
+// ---- the jump fix and the logo skip
+static pm::Fixes g_fixes;
+static bool g_jump_working;  // it's in place in the running game
+
+static bool save_fixes() {
+    char text[128];
+    pm::fixes_format(g_fixes, text, sizeof text);
+    return save_for_game(L"fixes.txt", text);
+}
+static void load_fixes() {
+    std::string s;
+    if (read_file(g_data + L"fixes.txt", s)) pm::fixes_parse(s.c_str(), &g_fixes);
 }
 
 static bool game_running() {
@@ -319,7 +338,8 @@ static int px(int v) { return MulDiv(v, g_dpi, 96); }
 static const int MARGIN = 20, LEFT_W = 440, BUTTON_TOP = 92, BIG_H = 46, SMALL_H = 34, GAP = 10;
 static const int DZ_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 22, DZ_ROW = 34, DZ_H = 3 * DZ_ROW + 24;  // the deadzone's part
 static const int STEP_W = 34, VALUE_W = 56, STEP_X = MARGIN + LEFT_W - 2 * STEP_W - VALUE_W;
-static const int NOTE_TOP = DZ_TOP + DZ_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
+static const int FIX_TOP = DZ_TOP + DZ_H + 11, FIX_H = 2 * DZ_ROW + 24;  // the jump fix and the logos
+static const int NOTE_TOP = FIX_TOP + FIX_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
 
 static std::wstring settings_path() { return g_data + L"app.txt"; }
 static void load_settings() {
@@ -445,9 +465,12 @@ static void refresh_buttons() {
         const int v = i < 2 ? g_dz.dead : g_dz.anti;
         set_button(g_dz_step[i], i % 2 ? L"+" : L"-", i % 2 ? v < pm::DEADZONE_MAX : v > 0);
     }
-    const bool working = g_dz.on && deadzone_working();
-    if (working != g_dz_working) {
-        g_dz_working = working;
+    set_button(g_fix[0], g_fixes.jump ? L"Turn off" : L"Turn on", true);
+    set_button(g_fix[1], g_fixes.logos ? L"Turn off" : L"Turn on", true);
+    const bool dz = g_dz.on && held_by_game(DEADZONE_SIGNAL), jump = g_fixes.jump && held_by_game(JUMPFIX_SIGNAL);
+    if (dz != g_dz_working || jump != g_jump_working) {
+        g_dz_working = dz;
+        g_jump_working = jump;
         InvalidateRect(g_wnd, nullptr, FALSE);
     }
 }
@@ -499,20 +522,20 @@ static void paint(HWND w) {
     // The deadzone: whether it's on and, with the game open, whether the game is getting it.
     HPEN line = CreatePen(PS_SOLID, 1, LINE);
     HGDIOBJ was_pen = SelectObject(dc, line);
-    for (int y : {DZ_TOP - 11, DZ_TOP + DZ_H}) MoveToEx(dc, l, px(y), nullptr), LineTo(dc, r, px(y));
+    for (int y : {DZ_TOP - 11, DZ_TOP + DZ_H, FIX_TOP + FIX_H}) MoveToEx(dc, l, px(y), nullptr), LineTo(dc, r, px(y));
     SelectObject(dc, was_pen);
     DeleteObject(line);
-    auto row = [&](int i) { return RECT{l, px(DZ_TOP + i * DZ_ROW), r, px(DZ_TOP + (i + 1) * DZ_ROW - 4)}; };
-    RECT rc = row(0);
-    const int mid = (rc.top + rc.bottom) / 2;
-    draw_box(dc, {l, mid - px(4), l + px(9), mid - px(4) + px(9)}, g_dz.on ? ACCENT : BG, g_dz.on ? ACCENT : DIM, px(9));
-    rc.left += px(18);
-    draw_text(dc, g_font, g_dz.on ? TEXT : DIM,
-              !g_dz.on       ? L"Stick deadzone off"
-              : g_dz_working ? L"Stick deadzone on, working in game"
-              : g_running    ? L"Stick deadzone on, not in game yet"
-                             : L"Stick deadzone on",
-              rc, DT_SINGLELINE | DT_VCENTER);
+    auto row_at = [&](int top, int i) { return RECT{l, px(top + i * DZ_ROW), r, px(top + (i + 1) * DZ_ROW - 4)}; };
+    auto row = [&](int i) { return row_at(DZ_TOP, i); };
+    auto lamp_row = [&](RECT at, bool lit, const std::wstring& text) {  // a dot, filled when it's on, and what it is
+        const int mid = (at.top + at.bottom) / 2;
+        draw_box(dc, {l, mid - px(4), l + px(9), mid - px(4) + px(9)}, lit ? ACCENT : BG, lit ? ACCENT : DIM, px(9));
+        at.left += px(18);
+        draw_text(dc, g_font, lit ? TEXT : DIM, text, at, DT_SINGLELINE | DT_VCENTER);
+    };
+    auto state = [&](bool lit, bool working) { return !lit ? L" off" : working ? L" on, working in game" : g_running ? L" on, not in game yet" : L" on"; };
+    lamp_row(row(0), g_dz.on, std::wstring(L"Stick deadzone") + state(g_dz.on, g_dz_working));
+    RECT rc;
     const wchar_t* names[2] = {L"Deadzone", L"Anti-deadzone (linear)"};
     for (int i = 0; i < 2; i++) {
         rc = row(i + 1);
@@ -522,6 +545,11 @@ static void paint(HWND w) {
         draw_text(dc, g_font, g_dz.on ? TEXT : DIM, std::to_wstring(i ? g_dz.anti : g_dz.dead) + L"%", rc, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
     }
     draw_text(dc, g_font, DIM, L"Works in normal play, also with this window closed.", {l, px(DZ_TOP + 3 * DZ_ROW - 2), r, px(DZ_TOP + DZ_H - 4)},
+              DT_SINGLELINE | DT_VCENTER);
+
+    lamp_row(row_at(FIX_TOP, 0), g_fixes.jump, std::wstring(L"Jump fix") + state(g_fixes.jump, g_jump_working));
+    lamp_row(row_at(FIX_TOP, 1), g_fixes.logos, g_fixes.logos ? L"Startup logos skipped" : L"Startup logos shown");
+    draw_text(dc, g_font, DIM, L"No random short jumps. Also with this window closed.", {l, px(FIX_TOP + 2 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
     draw_text(dc, g_font, DIM, g_note, {l, px(NOTE_TOP), r, px(NOTE_TOP + NOTE_H)}, DT_WORDBREAK);
@@ -592,6 +620,13 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (!save_deadzone()) note(L"Couldn't save the deadzone.");
             refresh_buttons();
             InvalidateRect(w, nullptr, FALSE);
+        } else if (LOWORD(wp) == ID_JUMP || LOWORD(wp) == ID_LOGOS) {
+            bool& on = LOWORD(wp) == ID_JUMP ? g_fixes.jump : g_fixes.logos;
+            on = !on;
+            if (!save_fixes()) note(L"Couldn't save the setting.");
+            else if (LOWORD(wp) == ID_LOGOS && g_running) note(L"The logos: from the next time the game starts.");
+            refresh_buttons();
+            InvalidateRect(w, nullptr, FALSE);
         }
         break;
     case WM_TIMER: refresh_buttons(); break;
@@ -644,6 +679,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     hold_mutex();
     load_settings();
     load_deadzone();
+    load_fixes();
 
     HDC dc = GetDC(nullptr);
     g_dpi = GetDeviceCaps(dc, LOGPIXELSY);
@@ -686,6 +722,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_dz_on = button(MARGIN + LEFT_W - 100, DZ_TOP, 100, 30, ID_DZ_ON);
     for (int i = 0; i < 4; i++)
         g_dz_step[i] = button(i % 2 ? MARGIN + LEFT_W - STEP_W : STEP_X, DZ_TOP + (1 + i / 2) * DZ_ROW, STEP_W, 30, ID_DEAD_LESS + i);
+    for (int i = 0; i < 2; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
     refresh_buttons();
     show_start_note();
     fit_window(true);

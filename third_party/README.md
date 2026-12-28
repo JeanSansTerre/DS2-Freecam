@@ -14,3 +14,5 @@ options go on the compiler's command line (`build.sh`), not into `imconfig.h`; a
 handler. From MinHook: `include/`, `src/` and the licence and authors files.
 
 `updater/uifont.h` is ImGui's built-in ProggyForever font, unpacked for the app's window (only its name is changed).
+
+`bbj_mod_sotfs/` holds only the licence (MIT) of https://github.com/pseudostripy/bbj_mod_sotfs, which `src/fixes.cpp` is based on.

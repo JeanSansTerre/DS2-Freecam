@@ -35,6 +35,36 @@ void log_init(HMODULE) {
 
 const wchar_t* data_dir() { return g_dir; }
 
+bool read_data_file(const wchar_t* name, char* text, size_t n) {
+    if (!g_dir[0] || lstrlenW(g_dir) + lstrlenW(name) >= MAX_PATH) return false;
+    wchar_t path[MAX_PATH];
+    lstrcpyW(path, g_dir);
+    lstrcatW(path, name);
+    HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD got = 0;
+    const bool ok = ReadFile(h, text, (DWORD)n - 1, &got, nullptr);
+    CloseHandle(h);
+    text[ok ? got : 0] = 0;
+    return ok;
+}
+
+bool signal_app(HANDLE* held, const wchar_t* name, bool on) {
+    if (on == !!*held) return false;
+    if (!on) {
+        CloseHandle(*held);
+        *held = nullptr;
+        return false;
+    }
+    // Open to everyone, as the app's own mutex: only one of the two may run as administrator.
+    SECURITY_DESCRIPTOR sd;
+    InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+    SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE);
+    SECURITY_ATTRIBUTES sa{sizeof sa, &sd, FALSE};
+    *held = CreateMutexW(&sa, FALSE, name);
+    return *held != nullptr;
+}
+
 void logf(const char* fmt, ...) {
     if (!g_file) return;
     EnterCriticalSection(&g_lock);

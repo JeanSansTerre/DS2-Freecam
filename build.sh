@@ -70,5 +70,8 @@ python3 "$here/normalize_pe.py" "$out/xinput1_3.dll"
   echo
   echo "== MinHook v1.3.4 (https://github.com/TsudaKageyu/minhook) =="
   cat "$tp/minhook/LICENSE.txt"
+  echo
+  echo "== SotFS BabyJump & No-logo Mod (https://github.com/pseudostripy/bbj_mod_sotfs), which the jump fix and logo skip are based on =="
+  cat "$tp/bbj_mod_sotfs/LICENSE.txt"
 } > "$out/ds2-freecam-licenses.txt"
 echo "$out"
