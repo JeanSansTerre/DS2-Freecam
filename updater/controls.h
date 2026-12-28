@@ -15,6 +15,10 @@ static const Control CONTROLS[] = {
     {L"Open or close the settings", L"L3 + A", L"~H"},
     {L"Hide or show your character", L"hold L3, press LB", L"F3"},
 
+    {L"On the character creation screen"},
+    {L"Save the look", L"L3 + X", L"F1"},
+    {L"Load the saved look", L"L3 + Y", L"F2"},
+
     {L"Travelling shots"},
     {L"Set the start (A)", L"R3 + D-pad left", L"F5"},
     {L"Set the end (B)", L"R3 + D-pad right", L"F6"},

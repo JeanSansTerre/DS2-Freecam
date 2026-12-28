@@ -87,6 +87,11 @@ void hide_frame(const Pad& pad, float dt);  // render thread, each frame
 void hide_off();                            // render thread: shown again
 void hide_draw(float px, float py, float pw);
 
+// look.cpp: saves a look on the character creation screen and loads it there (L3+X / F1, L3+Y / F2)
+void look_init();
+void look_hide_from_game(WORD* buttons);         // xinput proxy: drops our chords' buttons
+void look_draw(float px, float py, float pw);    // render thread: the shortcuts, while the screen is open
+
 // npc.cpp: play as the nearest NPC (Misc tab), the player hidden and brought along
 void npc_init();
 bool npc_available();  // the game's functions were found

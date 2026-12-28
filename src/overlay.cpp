@@ -226,6 +226,7 @@ static void frame(IDXGISwapChain* sc) {
         shots_draw(px, py, pw, ph);
         freecam_draw(px, py, pw);
         hide_draw(px, py, pw);
+        look_draw(px, py, pw);
         npc_draw(px, py, pw);
         npcpose_draw(px, py, pw);
         hint_draw(px, py, ph, dt);
