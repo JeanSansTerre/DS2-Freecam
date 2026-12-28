@@ -1,4 +1,4 @@
-// Two small fixes to the game itself, after the "SotFS BabyJump & No-logo" mod by pseudostripy, B3LYP
+// Small fixes to the game itself. The first two are after the "SotFS BabyJump & No-logo" mod by pseudostripy, B3LYP
 // and r3sus (MIT, https://github.com/pseudostripy/bbj_mod_sotfs), so that one isn't needed. As the
 // stick deadzone they go by a settings file (fixes.h) and work with the app closed.
 //
@@ -11,6 +11,12 @@
 //
 // The logos: the game skips them itself when it comes back to the title screen, by a flag that says
 // they've been shown. It's set before the game starts.
+//
+// Offline: the game signs in to its servers only once Steam says it's online (ISteamUser::BLoggedOn).
+// Its network code asks in two places, at the start (rva 0xa54c50 in Scholar 1.03) and when Steam
+// reports a connection (0xa549e0), and notes a yes at +0x199, which everything online goes by. Here
+// both take the answer as no, as with Steam in offline mode. Steam itself isn't touched, and the
+// game's third question, before it loads the achievements, still gets the true answer.
 #include "common.h"
 #include "fixes.h"
 #include "MinHook.h"
@@ -24,9 +30,42 @@ static void read_fixes() {
     if (read_data_file(L"fixes.txt", text, sizeof text)) fixes_parse(text, &g_fixes);
 }
 
-void fixes_early() {
-    read_fixes();
-    if (!g_fixes.logos) return;
+static uint8_t* g_offline[2];  // where the game looks at Steam's answer, once changed
+
+// Before the game's own code runs: it asks early on.
+static void start_offline() {
+    // The answer comes back in al, then: test al,al; je (not online).
+    uint8_t* started = find_pattern("4C 8B 00 48 8B C8 41 FF 50 08 84 C0 74 2F 48 8D 9F 60 01 00 00");
+    uint8_t* reported = find_pattern("48 8B 10 48 8B C8 FF 52 08 84 C0 74 36 C6 83 99 01 00 00 01");
+    if (!started || !reported) {
+        logf("offline: not found: unknown game version?");
+        return;
+    }
+    uint8_t* tests[2] = {started + 10, reported + 9};
+    // They're close together, maybe in one page of memory: both unlocked, both changed, both locked again.
+    DWORD old[2];
+    if (!VirtualProtect(tests[0], 2, PAGE_EXECUTE_READWRITE, &old[0])) {
+        logf("offline: couldn't be set");
+        return;
+    }
+    const bool both = VirtualProtect(tests[1], 2, PAGE_EXECUTE_READWRITE, &old[1]);
+    if (both) {
+        for (int i = 0; i < 2; i++) {
+            tests[i][0] = 0x30;  // test al,al -> xor al,al: never online
+            FlushInstructionCache(GetCurrentProcess(), tests[i], 2);
+            g_offline[i] = tests[i];
+        }
+        VirtualProtect(tests[1], 2, old[1], &old[1]);
+    }
+    VirtualProtect(tests[0], 2, old[0], &old[0]);
+    if (!both) {
+        logf("offline: couldn't be set");
+        return;
+    }
+    logf("offline: the game takes Steam as offline");
+}
+
+static void skip_logos() {
     uint8_t* p = find_pattern("33 C0 38 05 ?? ?? ?? ?? C6 05 ?? ?? ?? ?? 01 0F 95 C0 89 41 10");
     if (!p) {
         logf("logos: not found: unknown game version?");
@@ -36,6 +75,12 @@ void fixes_early() {
     memcpy(&to, p + 4, 4);
     p[8 + to] = 1;
     logf("logos: skipped");
+}
+
+void fixes_early() {
+    read_fixes();
+    if (g_fixes.logos) skip_logos();
+    if (g_fixes.offline) start_offline();
 }
 
 // 0: not there; 1: there, the game's own code; 2: the original mod is in it already.
@@ -67,6 +112,10 @@ void fixes_poll() {
     static bool on;
     static HANDLE signal;
     read_fixes();
+    if (g_offline[0]) {  // once: did the change outlast the game's own start?
+        if (g_offline[0][0] != 0x30 || g_offline[1][0] != 0x30) logf("offline: the game's code was put back");
+        g_offline[0] = nullptr;
+    }
     if (g_fixes.jump && found < 0) {
         found = find_jump(&store);
         if (found == 1 && !hook_jump(store)) found = 0, logf("baby jump fix: hook FAILED");
