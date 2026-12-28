@@ -658,14 +658,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_big = font(24);
     g_bg = CreateSolidBrush(BG);
 
-    WNDCLASSW wc{};
+    WNDCLASSEXW wc{sizeof wc};
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = g_bg;
     wc.lpszClassName = L"DS2FreecamUpdater";
-    wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
-    RegisterClassW(&wc);
+    auto icon = [&](int w, int h) {  // app.rc; the exact size, so Windows doesn't shrink a bigger one
+        return (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(w), GetSystemMetrics(h), 0);
+    };
+    wc.hIcon = icon(SM_CXICON, SM_CYICON);
+    wc.hIconSm = icon(SM_CXSMICON, SM_CYSMICON);
+    RegisterClassExW(&wc);
     g_wnd = CreateWindowW(wc.lpszClassName, L"DS2 Freecam", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
                           CW_USEDEFAULT, CW_USEDEFAULT, 480, 300, nullptr, nullptr, inst, nullptr);
     dark_title_bar();

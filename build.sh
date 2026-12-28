@@ -52,8 +52,9 @@ for p in "${pids[@]}"; do wait "$p"; done
 "${zig[@]}" c++ -target x86_64-windows-gnu -shared -o "$out/xinput1_3.dll" "${objs[@]}" "$here/src/xinput1_3.def" \
   -ld3d11 -ldxgi -ld3dcompiler_47 -luser32 -lkernel32
 # The updater: a small window that installs the newest release beside itself (updater/).
+"${zig[@]}" rc -- "$here/updater/app.rc" "$obj/app.res"  # its icon
 "${zig[@]}" c++ -std=c++17 -target x86_64-windows-gnu -O2 -g0 -DNDEBUG -municode -Wl,--subsystem,windows \
-  "-DFC_VERSION=\"${FC_VERSION:-dev}\"" "$here/updater/updater.cpp" -o "$out/DS2Freecam-Update.exe" \
+  "-DFC_VERSION=\"${FC_VERSION:-dev}\"" "$here/updater/updater.cpp" "$obj/app.res" -o "$out/DS2Freecam-Update.exe" \
   -lwinhttp -lshell32 -luser32 -lgdi32 -lkernel32
 rm -f "$out"/*.pdb "$out"/*.lib
 python3 "$here/normalize_pe.py" "$out/DS2Freecam-Update.exe"
