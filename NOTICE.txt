@@ -11,3 +11,5 @@ JeanSansTerre, with Claude by Anthropic. Changes: world freeze (src/freeze.cpp),
 (updater/), build and release workflow, renamed data folder.
 The jump fix and logo skip (src/fixes.cpp) are based on the SotFS BabyJump & No-logo Mod by
 pseudostripy, B3LYP and r3sus (MIT, https://github.com/pseudostripy/bbj_mod_sotfs).
+The faster menu (src/fixes.cpp) is based on Faster Menu in SilkySouls2 by Shilkey (borgCode)
+(MIT, https://github.com/borgCode/SilkySouls2).
