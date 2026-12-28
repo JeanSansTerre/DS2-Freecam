@@ -35,13 +35,14 @@ static void run_tests() {}
 int main() {
     run_tests();
     Fixes f, r;
-    check(f.jump && f.logos && f.offline, "all on without a file");
+    check(f.jump && f.logos && f.offline && f.menu, "all on without a file");
     char t[128];
-    f.jump = f.offline = false;
+    f.jump = f.offline = f.menu = false;
     fixes_format(f, t, sizeof t);
-    check(fixes_parse(t, &r) && !r.jump && r.logos && !r.offline, "the settings come back as saved");
+    check(fixes_parse(t, &r) && !r.jump && r.logos && !r.offline && !r.menu, "the settings come back as saved");
     check(!fixes_parse("jumpfix=1\nskip", &r) && !r.jump, "half a file changes nothing");
     check(fixes_parse("jumpfix=0\nskiplogos=0\n", &r) && !r.logos && r.offline, "an older file: offline is on");
+    check(fixes_parse("jumpfix=0\nskiplogos=0\noffline=0\n", &r) && !r.offline && r.menu, "a file from before the faster menu: it's on");
     if (!fails) printf("fixes ok\n");
     return fails;
 }

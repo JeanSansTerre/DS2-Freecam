@@ -15,4 +15,5 @@ handler. From MinHook: `include/`, `src/` and the licence and authors files.
 
 `updater/uifont.h` is ImGui's built-in ProggyForever font, unpacked for the app's window (only its name is changed).
 
-`bbj_mod_sotfs/` holds only the licence (MIT) of https://github.com/pseudostripy/bbj_mod_sotfs, which `src/fixes.cpp` is based on.
+`bbj_mod_sotfs/` holds only the licence (MIT) of https://github.com/pseudostripy/bbj_mod_sotfs, which the jump fix and logo skip in `src/fixes.cpp` are based on.
+`silkysouls2/` holds only the licence (MIT) of https://github.com/borgCode/SilkySouls2, which the faster menu there is based on.

@@ -73,5 +73,8 @@ python3 "$here/normalize_pe.py" "$out/xinput1_3.dll"
   echo
   echo "== SotFS BabyJump & No-logo Mod (https://github.com/pseudostripy/bbj_mod_sotfs), which the jump fix and logo skip are based on =="
   cat "$tp/bbj_mod_sotfs/LICENSE.txt"
+  echo
+  echo "== SilkySouls2 by Shilkey (borgCode) (https://github.com/borgCode/SilkySouls2), which the faster menu is based on =="
+  cat "$tp/silkysouls2/LICENSE.txt"
 } > "$out/ds2-freecam-licenses.txt"
 echo "$out"
