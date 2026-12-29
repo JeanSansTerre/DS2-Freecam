@@ -10,7 +10,7 @@ namespace pm {
 // only passes the controller on; opening the app installs the hooks then. Closing it puts
 // everything back (overlay.cpp's frame()) and the hooks only pass through from there on.
 // The stick deadzone (deadzone.cpp), the jump fix, the logo skip, starting offline and the faster menu (fixes.cpp) are apart from this:
-// if they're on, they work with the app closed too.
+// if they're on, they work with the app closed too. So does saving and loading a look (look.cpp).
 static bool g_mh_ok, g_early;
 static ULONGLONG g_loaded_at;
 static volatile bool g_on;
@@ -40,6 +40,7 @@ static DWORD WINAPI init_thread(void*) {
         logf("the app is closed: standing by");
         for (;; settings_poll()) {
             Sleep(500);  // first: the game's import isn't touched before it has started
+            look_init();
             if (app_open()) break;
         }
         logf("the app was opened: starting");

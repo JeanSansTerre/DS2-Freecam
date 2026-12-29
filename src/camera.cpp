@@ -433,8 +433,8 @@ static void prefs_frame(float speed, float turn, bool changed, bool on, float dt
     if (changed && (!on || still >= 0.5f)) prefs_save(speed, turn, blur_on());
 }
 
-void camera_init() {
-    prefs_load();
+void game_manager_find() {
+    if (g_gmi) return;
     // mov rax,[rip+GameManagerImp]; mov rax,[rax+0xD0] (the PlayerCtrl)
     if (uint8_t* g = find_pattern("48 8B 05 ?? ?? ?? ?? 48 8B 80 D0 00 00 00")) {
         g_gmi = (uintptr_t*)(g + 7 + *(int32_t*)(g + 3));
@@ -442,6 +442,11 @@ void camera_init() {
     } else {
         logf("camera: GameManagerImp not found: orbit circles the point ahead instead");
     }
+}
+
+void camera_init() {
+    prefs_load();
+    game_manager_find();
     // mov rcx,[rip+x]; call publish; cmp dword [rdi+0x48], 2
     uint8_t* site = find_pattern("48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 7F 48 02");
     if (!site) {

@@ -57,6 +57,35 @@ inline bool look_parse(const char* text, Look* out) {
     return true;
 }
 
+// The same look on a body of the other gender. The game's own gender choice leaves everything else as it is too.
+inline void look_keep_gender(Look* l, bool female, int32_t choice) {
+    l->rec[LOOK_GENDER] = female;
+    l->choice[2] = choice;
+}
+
+// The look of a character that's already playing: its record, and the menu's choices worked out from that as the
+// game does it (0xe2450). Which ready-made face it started from isn't in the record: the first is taken.
+// False: an empty record, not a character's.
+inline bool look_from_record(const uint8_t* rec, Look* out) {
+    Look l = {};
+    bool any = false;
+    for (int i = 0; i < LOOK_GENDER; i++) any = any || rec[i];
+    if (!any) return false;
+    memcpy(l.rec, rec, LOOK_RECORD);
+    l.rec[LOOK_FLAGS] &= 0x7F;
+    const int hair = (rec[0x94] & 0x3F) - (rec[0x94] & 0x40), brow = (int8_t)rec[0x96];
+    const int low = (rec[LOOK_FLAGS] & 7) - (rec[LOOK_FLAGS] & 8), last = (int8_t)rec[0x98];
+    l.choice[2] = rec[LOOK_GENDER];
+    l.choice[4] = hair < 0 ? 0 : hair < 0x14 ? hair : hair - 0x13;
+    l.choice[5] = brow < 0 ? 0 : brow < 3 ? brow : brow - 1;
+    l.choice[6] = low < 0 ? 0 : low;
+    l.choice[7] = (int8_t)rec[0x99];
+    l.choice[8] = (rec[LOOK_FLAGS] >> 4 & 3) - (rec[LOOK_FLAGS] >> 4 & 4);
+    l.choice[9] = last < 0 ? 11 : last;
+    *out = l;
+    return true;
+}
+
 // The same look? The game keeps some of it as fractions and rounds them, so one step off still is.
 inline bool look_same(const uint8_t* a, const uint8_t* b) {
     for (int i = 0; i < LOOK_RECORD; i++) {

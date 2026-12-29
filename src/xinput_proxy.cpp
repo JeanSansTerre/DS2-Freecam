@@ -167,7 +167,7 @@ DWORD real_get_state(DWORD user, XINPUT_STATE* st) {
 // go (or closing the shot menu with B would dodge). L3+Y goes through: it's DebugManager's camera
 // modes (its debug dash, L3+R3, is taken over). R3+D-pad is in shots.cpp.
 static void filter(DWORD user, XINPUT_STATE* st, bool deadzone) {
-    if (!mod_on()) return;
+    if (!mod_on()) return look_hide_from_game(user, &st->Gamepad.wButtons);  // (that one works with the app closed)
     static volatile WORD hidden_by[XUSER_MAX_COUNT];  // per pad: an idle second pad mustn't clear it
     volatile WORD& hidden = hidden_by[user % XUSER_MAX_COUNT];
     const WORD b = st->Gamepad.wButtons;
@@ -200,7 +200,7 @@ static void filter(DWORD user, XINPUT_STATE* st, bool deadzone) {
     }
     shots_hide_from_game(user, &st->Gamepad.wButtons);  // X + D-pad, and the shot menu's buttons
     npc_hide_from_game(&st->Gamepad.wButtons);
-    look_hide_from_game(&st->Gamepad.wButtons);
+    look_hide_from_game(user, &st->Gamepad.wButtons);
 }
 
 // What the game itself reads. The deadzone goes only here, not in the other readers above: applied

@@ -1,5 +1,7 @@
 // Saves the look made on the character creation screen and puts it back there on another character:
-// L3+X or F1 saves, L3+Y or F2 loads. One look, in look.txt with the mod's other files.
+// L3+X or F1 saves, L3+Y or F2 loads, L3+RB or F4 loads all but the gender. One look, in look.txt with the mod's
+// other files; the one before it stays in look-previous.txt. F1 held for a second while playing saves the look of
+// the character being played, so one from an older save can be used again.
 //
 // The creation screen shows a double of the player, not the player (read in the Scholar 1.03 exe). Its
 // FeGroupCharaMakingTop (update at rva 0xec0c0) points at +0xC0 to the screen's data, where +0x3E20 is the
@@ -9,7 +11,9 @@
 // the game itself copies a look onto its preview models with (0x4d880), then set the menu's choices to match.
 // Class and gift are left as they are.
 //
-// All of it runs inside the screen's own update, on the game's thread, so only while that screen is open.
+// Loading runs inside the screen's own update, on the game's thread, so only while that screen is open. The
+// playing character is only ever read, in the camera's update (0x492880), which the game also does each frame.
+// None of this needs the app open; without it there's no text on screen, so a sound says what happened.
 #include "common.h"
 #include "imgui.h"
 #include "look.h"
@@ -33,6 +37,10 @@ static FaceFn g_face_of;
 static ApplyFn g_apply;
 static ChooseFn g_choose;
 
+typedef void(__fastcall* CameraFn)(uint8_t* self, float* dt);
+static CameraFn o_camera;
+static uint8_t* g_stored;  // the character model's own function that gives the record a save holds
+
 static volatile ULONGLONG g_seen;  // when the screen last updated
 static const char* volatile g_note;
 static volatile ULONGLONG g_note_at;
@@ -41,9 +49,10 @@ static Look g_wait;                // just loaded, looked at again once the mode
 static int g_wait_tries;
 static ULONGLONG g_wait_at;
 
-static void note(const char* text) {
+static void note(const char* text, bool ok = false) {
     g_note = text;
     g_note_at = GetTickCount64();
+    if (!mod_on()) MessageBeep(ok ? MB_OK : MB_ICONHAND);
     logf("look: %s", text);
 }
 
@@ -81,9 +90,16 @@ static bool apply_record(uint8_t* data, const uint8_t* rec) {
     return g_apply(data + DATA_DOUBLE, 0, buf);
 }
 
-static bool file_paths(wchar_t* path, wchar_t* tmp) {
+static bool read_look(Look* l) {
+    char text[LOOK_TEXT];
+    return read_data_file(L"look.txt", text, sizeof text) && look_parse(text, l);
+}
+
+static bool file_paths(wchar_t* path, wchar_t* tmp, wchar_t* before) {
     const wchar_t* dir = data_dir();
-    if (!dir[0] || lstrlenW(dir) > MAX_PATH - 16) return false;
+    if (!dir[0] || lstrlenW(dir) > MAX_PATH - 24) return false;
+    lstrcpyW(before, dir);
+    lstrcatW(before, L"look-previous.txt");
     lstrcpyW(path, dir);
     lstrcatW(path, L"look.txt");
     lstrcpyW(tmp, path);
@@ -92,23 +108,20 @@ static bool file_paths(wchar_t* path, wchar_t* tmp) {
 }
 
 static bool write_look(const Look& l) {
-    wchar_t path[MAX_PATH], tmp[MAX_PATH];
+    wchar_t path[MAX_PATH], tmp[MAX_PATH], before[MAX_PATH];
     char text[LOOK_TEXT];
-    if (!file_paths(path, tmp)) return false;
+    if (!file_paths(path, tmp, before)) return false;
     const DWORD n = (DWORD)look_format(l, text, sizeof text);
     HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
     const bool ok = WriteFile(h, text, n, &put, nullptr) && put == n;
     CloseHandle(h);
+    Look old;
+    if (ok && read_look(&old) && look_sum(old) != look_sum(l)) CopyFileW(path, before, FALSE);
     if (ok && MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING)) return true;
     DeleteFileW(tmp);
     return false;
-}
-
-static bool read_look(Look* l) {
-    char text[LOOK_TEXT];
-    return read_data_file(L"look.txt", text, sizeof text) && look_parse(text, l);
 }
 
 static void save(uint8_t* data) {
@@ -119,15 +132,16 @@ static void save(uint8_t* data) {
     g_have = 1;
     logf("look: choices %d %d %d %d %d %d %d %d", l.choice[2], l.choice[3], l.choice[4], l.choice[5], l.choice[6], l.choice[7],
          l.choice[8], l.choice[9]);
-    note("Look saved");
+    note("Look saved", true);
 }
 
-static void load(uint8_t* data) {
+static void load(uint8_t* data, bool with_gender) {
     Look l;
     uint8_t now[LOOK_RECORD];
     if (!read_look(&l)) return note("No saved look yet");
     if (!read_record(data, now)) return note("Not ready yet, try again in a moment");
     uint8_t* state = data + DATA_STATE;
+    if (!with_gender) look_keep_gender(&l, now[LOOK_GENDER] != 0, ((int32_t*)(state + STATE_CHOICES))[2]);
     const bool other = !l.rec[LOOK_GENDER] != !now[LOOK_GENDER];
     // The menu's own way to change gender, then the look, which goes on top of the new body.
     if (other) g_choose(state, 2, l.rec[LOOK_GENDER] ? 1 : 0);
@@ -136,7 +150,7 @@ static void load(uint8_t* data) {
     g_wait = l;
     g_wait_tries = other ? 6 : 1;
     g_wait_at = GetTickCount64() + 400;
-    note("Look loaded");
+    note(with_gender ? "Look loaded" : "Look loaded, gender kept", true);
 }
 
 // A little later: is it still that look? Another gender's head is loaded from the disk and may come in as
@@ -157,7 +171,7 @@ static void look_again(uint8_t* data) {
 }
 
 static void buttons(uint8_t* data) {
-    static bool was_save, was_load;
+    static bool was_save, was_load, was_body;
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     const bool front = pid == GetCurrentProcessId();
@@ -171,17 +185,21 @@ static void buttons(uint8_t* data) {
     const bool l3 = (b & XINPUT_GAMEPAD_LEFT_THUMB) != 0;
     const bool s = (l3 && (b & XINPUT_GAMEPAD_X)) || (front && (GetAsyncKeyState(VK_F1) & 0x8000));
     const bool l = (l3 && (b & XINPUT_GAMEPAD_Y)) || (front && (GetAsyncKeyState(VK_F2) & 0x8000));
-    const bool do_save = s && !was_save, do_load = l && !was_load;
+    const bool f4 = front && (GetAsyncKeyState(VK_F4) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);  // not Alt+F4
+    const bool n = (l3 && (b & XINPUT_GAMEPAD_RIGHT_SHOULDER)) || f4;
+    const bool do_save = s && !was_save, do_load = l && !was_load, do_body = n && !was_body;
     was_save = s;
     was_load = l;
+    was_body = n;
     if (g_photo_mode || ui_panel_open()) return;  // the pad is the camera's or the settings' then
     if (do_save) save(data);
-    else if (do_load) load(data);
+    else if (do_load) load(data, true);
+    else if (do_body) load(data, false);
 }
 
 static void __fastcall hk_update(uint8_t* top, float dt, bool active, void* input) {
     uint8_t* data = *(uint8_t**)(top + TOP_DATA);
-    if (mod_on() && data && !top[TOP_CLOSING]) {
+    if (data && !top[TOP_CLOSING]) {
         const ULONGLONG now = GetTickCount64();
         if (now - g_seen > 1000) {  // just opened
             Look l;
@@ -198,7 +216,50 @@ static void __fastcall hk_update(uint8_t* top, float dt, bool active, void* inpu
 
 static bool screen_open() { return GetTickCount64() - g_seen < 300; }
 
+static void save_playing() {
+    uint8_t* gm = (uint8_t*)*game_manager_ptr();
+    uint8_t* chr = *(uint8_t**)(gm + 0xD0);
+    uint8_t* ctrl = chr ? virt(chr, 0x120) : nullptr;
+    uint8_t* model = ctrl ? virt(ctrl, 0x80) : nullptr;
+    // Only a model that keeps its record the way a player's does.
+    Look l;
+    if (!model || (*(uint8_t***)model)[0x68 / 8] != g_stored || !look_from_record(virt(model, 0x68), &l))
+        return note("This character's look couldn't be read");
+    if (!write_look(l)) return note("The look couldn't be saved");
+    note("This character's look is saved", true);
+}
+
+static void __fastcall hk_camera(uint8_t* self, float* dt) {
+    o_camera(self, dt);
+    static bool was;
+    static ULONGLONG since;  // 0: this press is done with, or isn't for us
+    DWORD pid = 0;
+    const bool down = (GetAsyncKeyState(VK_F1) & 0x8000) && (GetWindowThreadProcessId(GetForegroundWindow(), &pid), pid == GetCurrentProcessId());
+    const ULONGLONG now = GetTickCount64();
+    if (down && !was) since = now;
+    was = down;
+    if (!down || screen_open() || g_photo_mode || ui_panel_open() || !freecam_in_world()) since = 0;
+    if (!since || now - since < 1000) return;
+    since = 0;
+    save_playing();
+}
+
+static void playing_init() {
+    game_manager_find();
+    uint8_t* camera = find_pattern("40 55 56 57 48 8D 6C 24 B9 48 81 EC D0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 27 80 79 10 00 48 8B F2 48 8B F9 0F 84");
+    g_stored = find_pattern("40 53 48 83 EC 20 48 8B D9 48 8B 49 28 48 8B 01 FF 50 50 48 8B 4B 28 0F B6 50 08 88 93 89 0F 00 00");
+    if (!camera || !g_stored || !game_manager_ptr() ||
+        MH_CreateHook(camera, (void*)hk_camera, (void**)&o_camera) != MH_OK || MH_EnableHook(camera) != MH_OK)
+        return logf("look: no saving while playing (%d %d %d)", !!camera, !!g_stored, !!game_manager_ptr());
+    logf("look: F1 held saves the playing character's");
+}
+
 void look_init() {
+    static bool done;
+    if (done) return;
+    done = true;
+    xinput_init();       // the pad, for our shortcuts,
+    xinput_game_hook();  // and to keep them from the game
     uint8_t* update = find_pattern(
         "40 53 56 57 48 83 EC 60 0F 29 74 24 50 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 40 49 8B F9 4C 8B 89 C0 00 00 00 "
         "41 0F B6 F0 41 80 B9 D6 12 00 00 00");
@@ -221,28 +282,31 @@ void look_init() {
         logf("look: hook FAILED");
         return;
     }
+    playing_init();
     logf("look: ready, creation screen at rva %llx", (unsigned long long)(update - (uint8_t*)game_base()));
 }
 
-// On the creation screen, X and Y with L3 held are ours, until they're let go.
-void look_hide_from_game(WORD* b) {
-    static volatile WORD hidden;
+// On the creation screen, X, Y and RB with L3 held are ours, until they're let go.
+void look_hide_from_game(DWORD user, WORD* b) {
+    static volatile WORD hidden_by[XUSER_MAX_COUNT];  // per pad: an idle second pad mustn't clear it
+    volatile WORD& hidden = hidden_by[user % XUSER_MAX_COUNT];
     WORD h = hidden & *b;
-    if (screen_open() && (*b & XINPUT_GAMEPAD_LEFT_THUMB)) h |= *b & (XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y);
+    if (screen_open() && (*b & XINPUT_GAMEPAD_LEFT_THUMB)) 
+        h |= *b & (XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_RIGHT_SHOULDER);
     hidden = h;
     *b &= ~h;
 }
 
 void look_draw(float px, float py, float pw) {
-    if (!screen_open()) return;
     const bool fresh = g_note && GetTickCount64() - g_note_at < 3000;
+    if (!screen_open() && !fresh) return;
     ImGui::SetNextWindowPos(ImVec2(px + pw / 2, py + 20), ImGuiCond_Always, ImVec2(0.5f, 0));
     ImGui::SetNextWindowBgAlpha(0.55f);
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
     if (ImGui::Begin("Look", nullptr, fl))
         ImGui::TextUnformatted(fresh    ? g_note
-                               : g_have ? "Save look: L3+X or F1     Load look: L3+Y or F2"
+                               : g_have ? "Save look: L3+X or F1     Load look: L3+Y or F2     Load without gender: L3+RB or F4"
                                         : "Save look: L3+X or F1");
     ImGui::End();
 }
