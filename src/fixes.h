@@ -1,4 +1,4 @@
-// The jump fix, the logo skip, starting offline and the faster menu: their settings file and the machine code of the jump fix, without
+// The jump fix, the logo skip, starting offline, the faster menu and the look presets: their settings file and the machine code of the jump fix, without
 // Windows headers, so the app (updater/), the DLL and tests/fixes_test.cpp share them.
 #pragma once
 #include <stdint.h>
@@ -8,21 +8,23 @@
 namespace pm {
 
 struct Fixes {
-    bool jump = true, logos = true, offline = true, menu = true;  // on without a settings file: installing the mod is enough
+    bool jump = true, logos = true, offline = true, menu = true, looks = true;  // on without a settings file: installing the mod is enough
 };
 
 // fixes.txt, beside the mod's other settings. The app writes it, the DLL reads it.
 inline int fixes_format(const Fixes& f, char* out, size_t n) {
-    return snprintf(out, n, "jumpfix=%d\nskiplogos=%d\noffline=%d\nfastermenu=%d\n", f.jump ? 1 : 0, f.logos ? 1 : 0, f.offline ? 1 : 0, f.menu ? 1 : 0);
+    return snprintf(out, n, "jumpfix=%d\nskiplogos=%d\noffline=%d\nfastermenu=%d\nlookpresets=%d\n", f.jump ? 1 : 0, f.logos ? 1 : 0, f.offline ? 1 : 0, f.menu ? 1 : 0,
+                    f.looks ? 1 : 0);
 }
 // False: not a whole file of ours, *out is left as it was.
 inline bool fixes_parse(const char* text, Fixes* out) {
-    int jump, logos, offline = 1, menu = 1;  // files from before build-66 have no offline line, before build-68 no menu line
-    if (sscanf(text, "jumpfix=%d skiplogos=%d offline=%d fastermenu=%d", &jump, &logos, &offline, &menu) < 2) return false;
+    int jump, logos, offline = 1, menu = 1, looks = 1;  // older files end before these
+    if (sscanf(text, "jumpfix=%d skiplogos=%d offline=%d fastermenu=%d lookpresets=%d", &jump, &logos, &offline, &menu, &looks) < 2) return false;
     out->jump = jump != 0;
     out->logos = logos != 0;
     out->offline = offline != 0;
     out->menu = menu != 0;
+    out->looks = looks != 0;
     return true;
 }
 

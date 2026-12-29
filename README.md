@@ -89,7 +89,8 @@ body, as a new preset, and **L3+Y** or **F2** puts the chosen preset on another 
 Name, class and gift stay as you chose them. The app lists the presets: choose the one to load, name them or delete
 them. The last one saved is chosen by itself. To reuse the look of a character you already have, load that save and
 hold **F1** for a second while playing. All of it works with the app closed too, only without the text on screen.
-Looks can't be loaded anywhere but on the creation screen. The presets are in `%LOCALAPPDATA%\ds2-freecam\looks`, one
+Looks can't be loaded anywhere but on the creation screen. **Look presets** in the app turns all of this off, hotkeys
+included. The presets are in `%LOCALAPPDATA%\ds2-freecam\looks`, one
 small file each.
 
 **Play as nearest NPC** (Misc tab, a first version, not yet tried in game) lets you walk as an NPC standing within

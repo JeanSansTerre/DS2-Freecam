@@ -175,6 +175,7 @@ void fixes_poll() {
     static bool on;
     static HANDLE signal;
     read_fixes();
+    look_switch(g_fixes.looks);
     if (g_offline[0]) {  // once: did the change outlast the game's own start?
         if (g_offline[0][0] != 0x30 || g_offline[1][0] != 0x30) logf("offline: the game's code was put back");
         g_offline[0] = nullptr;

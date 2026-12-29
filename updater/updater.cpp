@@ -14,7 +14,7 @@
 //
 // The stick deadzone is for playing normally, so it's apart from that: it's kept in deadzone.txt
 // (src/deadzone.h), which the DLL goes by whether this is open or not. So are the jump fix, the
-// logo skip, starting offline and the faster menu, in fixes.txt (src/fixes.h), and the look presets
+// logo skip, starting offline, the faster menu and the look presets, in fixes.txt (src/fixes.h), and the presets
 // that are saved in the game (src/looks.h).
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
@@ -44,12 +44,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOK, ID_RENAME, ID_DELETE, ID_NAME, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOKS, ID_LOOK, ID_RENAME, ID_DELETE, ID_NAME, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[4], g_look, g_rename, g_delete, g_name;
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[5], g_look, g_rename, g_delete, g_name;
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -372,7 +372,7 @@ static int px(int v) { return MulDiv(v, g_dpi, 96); }
 static const int MARGIN = 20, LEFT_W = 440, BUTTON_TOP = 92, BIG_H = 46, SMALL_H = 34, GAP = 10;
 static const int DZ_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 22, DZ_ROW = 34, DZ_H = 3 * DZ_ROW + 24;  // the deadzone's part
 static const int STEP_W = 34, VALUE_W = 56, STEP_X = MARGIN + LEFT_W - 2 * STEP_W - VALUE_W;
-static const int FIX_TOP = DZ_TOP + DZ_H + 11, FIX_H = 4 * DZ_ROW + 24;  // the jump fix, the logos, offline and the menu
+static const int FIX_TOP = DZ_TOP + DZ_H + 11, FIX_H = 5 * DZ_ROW + 24;  // the jump fix, the logos, offline, the menu and the look presets
 static const int LOOK_TOP = FIX_TOP + FIX_H + 11, LOOK_H = 2 * DZ_ROW + 24;  // the look presets
 static const int NOTE_TOP = LOOK_TOP + LOOK_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
 
@@ -504,6 +504,7 @@ static void refresh_buttons() {
     set_button(g_fix[1], g_fixes.logos ? L"Turn off" : L"Turn on", true);
     set_button(g_fix[2], g_fixes.offline ? L"Turn off" : L"Turn on", true);
     set_button(g_fix[3], g_fixes.menu ? L"Turn off" : L"Turn on", true);
+    set_button(g_fix[4], g_fixes.looks ? L"Turn off" : L"Turn on", true);
     if (!g_renaming && load_presets()) InvalidateRect(g_wnd, nullptr, FALSE);
     const pm::Preset* p = chosen_preset();
     set_button(g_look, p ? widen(p->name).c_str() : L"None saved yet", p != nullptr);
@@ -593,12 +594,14 @@ static void paint(HWND w) {
     lamp_row(row_at(FIX_TOP, 1), g_fixes.logos, g_fixes.logos ? L"Startup logos skipped" : L"Startup logos shown");
     lamp_row(row_at(FIX_TOP, 2), g_fixes.offline, g_fixes.offline ? L"Game starts offline" : L"Game goes online with Steam");
     lamp_row(row_at(FIX_TOP, 3), g_fixes.menu, std::wstring(L"Faster menu") + (g_fixes.menu ? L" on" : L" off"));
-    draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 4 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
+    lamp_row(row_at(FIX_TOP, 4), g_fixes.looks, std::wstring(L"Look presets") + (g_fixes.looks ? L" on" : L" off"));
+    draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 5 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
     draw_text(dc, g_font, TEXT, g_presets.size() > 1 ? L"Look preset (" + std::to_wstring(g_presets.size()) + L" saved)" : L"Look preset",
               row_at(LOOK_TOP, 0), DT_SINGLELINE | DT_VCENTER);
     draw_text(dc, g_font, DIM, g_renaming          ? L"Type a name, then press Enter."
+                               : !g_fixes.looks    ? L"Turned off above, with their hotkeys."
                                : g_presets.empty() ? L"Character creation: L3+X or F1 saves one."
                                                    : L"Character creation: L3+Y or F2 loads this one.",
               {l, px(LOOK_TOP + 2 * DZ_ROW - 2), r, px(LOOK_TOP + LOOK_H - 4)}, DT_SINGLELINE | DT_VCENTER);
@@ -771,8 +774,8 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (!save_deadzone()) note(L"Couldn't save the deadzone.");
             refresh_buttons();
             InvalidateRect(w, nullptr, FALSE);
-        } else if (LOWORD(wp) >= ID_JUMP && LOWORD(wp) <= ID_MENU) {
-            bool* const all[4] = {&g_fixes.jump, &g_fixes.logos, &g_fixes.offline, &g_fixes.menu};
+        } else if (LOWORD(wp) >= ID_JUMP && LOWORD(wp) <= ID_LOOKS) {
+            bool* const all[5] = {&g_fixes.jump, &g_fixes.logos, &g_fixes.offline, &g_fixes.menu, &g_fixes.looks};
             bool& on = *all[LOWORD(wp) - ID_JUMP];
             on = !on;
             if (!save_fixes()) note(L"Couldn't save the setting.");
@@ -900,7 +903,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_dz_on = button(MARGIN + LEFT_W - 100, DZ_TOP, 100, 30, ID_DZ_ON);
     for (int i = 0; i < 4; i++)
         g_dz_step[i] = button(i % 2 ? MARGIN + LEFT_W - STEP_W : STEP_X, DZ_TOP + (1 + i / 2) * DZ_ROW, STEP_W, 30, ID_DEAD_LESS + i);
-    for (int i = 0; i < 4; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
+    for (int i = 0; i < 5; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
     g_rename = button(MARGIN + LEFT_W - 2 * 100 - GAP, LOOK_TOP, 100, 30, ID_RENAME);
     g_delete = button(MARGIN + LEFT_W - 100, LOOK_TOP, 100, 30, ID_DELETE);
     g_look = button(MARGIN, LOOK_TOP + DZ_ROW, LEFT_W, 30, ID_LOOK);
