@@ -37,6 +37,21 @@ int main() {
     memcpy(b, l.rec, sizeof b);
     b[LOOK_GENDER]++;
     check(!look_same(b, l.rec), "another gender does");
+    // a playing character's record
+    uint8_t c[LOOK_RECORD] = {};
+    r = l;
+    check(!look_from_record(c, &r) && !memcmp(&r, &l, sizeof r), "an empty record is refused");
+    c[5] = 1, c[0x92] = 1, c[0x94] = 0x15, c[0x95] = 0x80 | 3 << 4 | 2, c[0x96] = 4, c[0x98] = 0xFF, c[0x99] = 6;
+    check(look_from_record(c, &r) && r.rec[LOOK_FLAGS] == 0x32 && r.rec[5] == 1, "a character's record is taken, without the game's mark");
+    const int32_t want[] = {0, 0, 1, 0, 2, 3, 2, 6, 3, 11};
+    check(!memcmp(r.choice, want, sizeof want), "and the choices follow from it");
+    c[0x94] = 0x7F, c[0x95] = 0x7F, c[0x96] = 0xFF, c[0x98] = 5;
+    check(look_from_record(c, &r) && r.choice[4] == 0 && r.choice[5] == 0 && r.choice[6] == 0 && r.choice[8] == -1 && r.choice[9] == 5, "also where it says none");
+    Look k = r;
+    look_keep_gender(&k, false, 0);
+    check(k.rec[LOOK_GENDER] == 0 && k.choice[2] == 0, "the gender can be left as it is");
+    k.rec[LOOK_GENDER] = r.rec[LOOK_GENDER], k.choice[2] = r.choice[2];
+    check(!memcmp(&k, &r, sizeof k), "and nothing else changes");
     if (!fails) printf("look ok\n");
     return fails;
 }

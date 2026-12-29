@@ -87,9 +87,10 @@ void hide_frame(const Pad& pad, float dt);  // render thread, each frame
 void hide_off();                            // render thread: shown again
 void hide_draw(float px, float py, float pw);
 
-// look.cpp: saves a look on the character creation screen and loads it there (L3+X / F1, L3+Y / F2)
-void look_init();
-void look_hide_from_game(WORD* buttons);         // xinput proxy: drops our chords' buttons
+// look.cpp: saves a look on the character creation screen and loads it there (L3+X / F1, L3+Y / F2, L3+RB / F4),
+// and saves a playing character's (F1 held). It works with the app closed too.
+void look_init();                                // init_thread; once, further calls do nothing
+void look_hide_from_game(DWORD user, WORD* buttons);         // xinput proxy: drops our chords' buttons
 void look_draw(float px, float py, float pw);    // render thread: the shortcuts, while the screen is open
 
 // npc.cpp: play as the nearest NPC (Misc tab), the player hidden and brought along
@@ -162,6 +163,7 @@ void devchan_frame();  // render thread: reapplies `hold` values
 uintptr_t game_base();
 uint8_t* find_pattern(const char* pat);
 uint8_t* find_pattern_any(const char* pat);  // camera.cpp: the same over every code section  // camera.cpp: hex bytes, ?? wild, in the exe's first .text
+void game_manager_find();              // camera.cpp: looks for it (init_thread)
 uintptr_t* game_manager_ptr();         // camera.cpp: &GameManagerImp (null if not found)
 
 // pose.cpp: the Pose panel's engine (plays the game's own animations on the player)
