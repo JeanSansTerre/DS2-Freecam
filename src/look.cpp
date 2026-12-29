@@ -85,6 +85,32 @@ static void store(const Look& l) {
     note_name(a == ADD_NEW ? "Look saved: %s" : "This look is saved already: %s", p.name);
 }
 
+static bool is_class(HWND w, const wchar_t* name) {
+    wchar_t c[64];
+    return w && GetClassNameW(w, c, 64) && !lstrcmpiW(c, name);
+}
+// The app's window counts as the game's, so a preset can be chosen there and loaded at once.
+static bool app_in_front() { return is_class(GetForegroundWindow(), APP_CLASS); }
+static bool typing_in_app() {
+    GUITHREADINFO g = {};
+    g.cbSize = sizeof g;
+    return GetGUIThreadInfo(GetWindowThreadProcessId(GetForegroundWindow(), nullptr), &g) && is_class(g.hwndFocus, L"Edit");
+}
+static bool key(int k) {
+    if (!(GetAsyncKeyState(k) & 0x8000)) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId() || (app_in_front() && !typing_in_app());
+}
+
+static bool asked() {  // by the app, for the look there is now
+    static ULONGLONG at;
+    if (GetTickCount64() - at < 100) return false;
+    at = GetTickCount64();
+    return looks_asked(data_dir());
+}
+static void answer(const Look& l) { logf("look: %s", looks_answer(data_dir(), l) ? "given to the app, to overwrite one" : "it couldn't be given to the app"); }
+
 static uint8_t* call_target(uint8_t* call) { return call + 5 + *(int32_t*)(call + 1); }
 static uint8_t* virt(uint8_t* o, size_t slot) { return (*(GetFn**)o)[slot / 8](o); }
 
@@ -119,15 +145,20 @@ static bool apply_record(uint8_t* data, const uint8_t* rec) {
     return g_apply(data + DATA_DOUBLE, 0, buf);
 }
 
-static void save(uint8_t* data) {
-    Look l = {};
-    if (!read_record(data, l.rec)) return note("Not ready yet, try again in a moment");
+static bool look_now(uint8_t* data, Look* out) {
+    Look& l = *out;
+    if (!read_record(data, l.rec)) return false;
     Preset p;
     if (g_back_id && !memcmp(l.rec, g_back, LOOK_RECORD) && looks_read(data_dir(), g_back_id, &p) && look_same(p.look.rec, g_back)) l = p.look;
     else memcpy(l.choice, data + DATA_STATE + STATE_CHOICES, sizeof l.choice);
     logf("look: choices %d %d %d %d %d %d %d %d", l.choice[2], l.choice[3], l.choice[4], l.choice[5], l.choice[6], l.choice[7],
          l.choice[8], l.choice[9]);
-    store(l);
+    return true;
+}
+static void save(uint8_t* data) {
+    Look l = {};
+    if (look_now(data, &l)) store(l);
+    else note("Not ready yet, try again in a moment");
 }
 
 static void load(uint8_t* data) {
@@ -170,9 +201,6 @@ static void look_again(uint8_t* data) {
 
 static void buttons(uint8_t* data) {
     static bool was_save, was_load;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    const bool front = pid == GetCurrentProcessId();
     XINPUT_STATE st = {};
     WORD b = 0;
     for (DWORD u = 0; u < XUSER_MAX_COUNT; u++)
@@ -181,8 +209,8 @@ static void buttons(uint8_t* data) {
             break;
         }
     const bool l3 = (b & XINPUT_GAMEPAD_LEFT_THUMB) != 0;
-    const bool s = (l3 && (b & XINPUT_GAMEPAD_X)) || (front && (GetAsyncKeyState(VK_F1) & 0x8000));
-    const bool l = (l3 && (b & XINPUT_GAMEPAD_Y)) || (front && (GetAsyncKeyState(VK_F2) & 0x8000));
+    const bool s = (l3 && (b & XINPUT_GAMEPAD_X)) || key(VK_F1);
+    const bool l = (l3 && (b & XINPUT_GAMEPAD_Y)) || key(VK_F2);
     const bool do_save = s && !was_save, do_load = l && !was_load;
     was_save = s;
     was_load = l;
@@ -211,35 +239,35 @@ static void __fastcall hk_update(uint8_t* top, float dt, bool active, void* inpu
         }
         buttons(data);
         look_again(data);
+        Look l = {};
+        if (asked() && look_now(data, &l)) answer(l);
     }
     o_update(top, dt, active, input);
 }
 
 static bool screen_open() { return g_on && GetTickCount64() - g_seen < 300; }
 
-static void save_playing() {
+static bool look_playing(Look* out) {
     uint8_t* gm = (uint8_t*)*game_manager_ptr();
     uint8_t* chr = *(uint8_t**)(gm + 0xD0);
     uint8_t* ctrl = chr ? virt(chr, 0x120) : nullptr;
     uint8_t* model = ctrl ? virt(ctrl, 0x80) : nullptr;
     // Only a model that keeps its record the way a player's does.
-    Look l;
-    if (!model || (*(uint8_t***)model)[0x68 / 8] != g_stored || !look_from_record(virt(model, 0x68), &l))
-        return note("This character's look couldn't be read");
-    store(l);
+    return model && (*(uint8_t***)model)[0x68 / 8] == g_stored && look_from_record(virt(model, 0x68), out);
 }
 
 static void __fastcall hk_camera(uint8_t* self, float* dt) {
     o_camera(self, dt);
     static bool was;
     static ULONGLONG since;  // 0: this press is done with, or isn't for us
-    DWORD pid = 0;
-    const bool down = (GetAsyncKeyState(VK_F1) & 0x8000) && (GetWindowThreadProcessId(GetForegroundWindow(), &pid), pid == GetCurrentProcessId());
+    const bool down = key(VK_F1);
     const ULONGLONG now = GetTickCount64();
     const bool fresh = down && !was;
     if (fresh) since = now;
     was = down;
     const bool world = freecam_in_world();
+    Look l = {};
+    if (world && !screen_open() && asked() && look_playing(&l)) answer(l);
     if (!down || screen_open() || g_photo_mode || ui_panel_open() || !world) since = 0;
     if (fresh) {
         logf("look: F1 while playing%s (screen %d, free camera %d, settings %d, in the world %d)", since ? "" : ", not taken", screen_open(),
@@ -251,7 +279,8 @@ static void __fastcall hk_camera(uint8_t* self, float* dt) {
     }
     if (!since || now - since < 1000) return;
     since = 0;
-    save_playing();
+    if (look_playing(&l)) store(l);
+    else note("This character's look couldn't be read");
 }
 
 static void playing_init() {

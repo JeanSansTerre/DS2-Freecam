@@ -8,6 +8,9 @@
 #include <vector>
 #include "look.h"
 
+// The window class of the app (updater/): the preset hotkeys count with it in front too.
+#define APP_CLASS L"DS2FreecamUpdater"
+
 namespace pm {
 
 struct Preset {
@@ -127,6 +130,44 @@ inline bool looks_rename(const wchar_t* dir, int id, const char* name) {
     if (!looks_read(dir, id, &p) || !looks_file(dir, id, path)) return false;
     look_format(p.look, text, sizeof text, name);
     return looks_put(dir, path, text, true);
+}
+
+// Overwriting a preset: the app asks with an empty looks\take.txt, the game answers with the look it has now in
+// looks\taken.txt, and the app puts that in the preset's place (so it can keep the name and the old file).
+inline bool looks_ask(const wchar_t* dir) {
+    wchar_t ask[MAX_PATH], answer[MAX_PATH];
+    if (!looks_path(dir, L"looks\\take.txt", ask) || !looks_path(dir, L"looks\\taken.txt", answer)) return false;
+    DeleteFileW(answer);
+    return looks_put(dir, ask, "", true);
+}
+inline void looks_unask(const wchar_t* dir) {
+    wchar_t path[MAX_PATH];
+    if (looks_path(dir, L"looks\\take.txt", path)) DeleteFileW(path);
+}
+inline bool looks_asked(const wchar_t* dir) {
+    wchar_t path[MAX_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!looks_path(dir, L"looks\\take.txt", path) || !GetFileAttributesExW(path, GetFileExInfoStandard, &a)) return false;
+    FILETIME now;
+    GetSystemTimeAsFileTime(&now);
+    auto t = [](const FILETIME& f) { return (long long)((unsigned long long)f.dwHighDateTime << 32 | f.dwLowDateTime); };
+    const long long age = t(now) - t(a.ftLastWriteTime);
+    return age > -50000000 && age < 50000000;  // 5 s: one left behind by an app that was closed isn't answered
+}
+inline bool looks_answer(const wchar_t* dir, const Look& l) {
+    wchar_t path[MAX_PATH];
+    char text[LOOK_TEXT];
+    look_format(l, text, sizeof text);
+    looks_unask(dir);
+    return looks_path(dir, L"looks\\taken.txt", path) && looks_put(dir, path, text, true);
+}
+inline bool looks_answered(const wchar_t* dir, Look* out) {
+    wchar_t path[MAX_PATH];
+    char text[LOOK_TEXT];
+    if (!looks_path(dir, L"looks\\taken.txt", path) || !looks_text(path, text, sizeof text)) return false;
+    const bool ok = look_parse(text, out);
+    DeleteFileW(path);
+    return ok;
 }
 
 // Builds up to 72 kept one look, in look.txt, and the one before it: they become presets.

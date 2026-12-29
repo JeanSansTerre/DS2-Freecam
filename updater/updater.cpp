@@ -44,12 +44,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOKS, ID_LOOK, ID_RENAME, ID_DELETE, ID_NAME, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOKS, ID_LOOK, ID_RENAME, ID_DELETE, ID_OVERWRITE, ID_NAME, ID_TIMER, ID_FAST, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[5], g_look, g_rename, g_delete, g_name;
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[5], g_look, g_rename, g_delete, g_overwrite, g_name;
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -216,6 +216,8 @@ static void load_fixes() {
 static std::vector<pm::Preset> g_presets;
 static int g_chosen;    // its number, 0 with none
 static int g_renaming;  // the one whose name is being typed
+static int g_sure, g_taking;      // the one Overwrite was pressed for once, and the one that's waiting for the game's look
+static ULONGLONG g_over_until;    // how long either lasts
 
 static const pm::Preset* chosen_preset() {
     for (const pm::Preset& p : g_presets)
@@ -510,6 +512,7 @@ static void refresh_buttons() {
     set_button(g_look, p ? widen(p->name).c_str() : L"None saved yet", p != nullptr);
     set_button(g_rename, g_renaming ? L"OK" : L"Rename", p != nullptr);
     set_button(g_delete, g_renaming ? L"Cancel" : L"Delete", p != nullptr);
+    set_button(g_overwrite, g_sure ? L"Sure?" : g_taking ? L"..." : L"Overwrite", p != nullptr && !g_renaming && !g_taking);
     const bool dz = g_dz.on && held_by_game(DEADZONE_SIGNAL), jump = g_fixes.jump && held_by_game(JUMPFIX_SIGNAL);
     if (dz != g_dz_working || jump != g_jump_working) {
         g_dz_working = dz;
@@ -598,7 +601,7 @@ static void paint(HWND w) {
     draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 5 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
-    draw_text(dc, g_font, TEXT, g_presets.size() > 1 ? L"Look preset (" + std::to_wstring(g_presets.size()) + L" saved)" : L"Look preset",
+    draw_text(dc, g_font, TEXT, L"Look preset",
               row_at(LOOK_TOP, 0), DT_SINGLELINE | DT_VCENTER);
     draw_text(dc, g_font, DIM, g_renaming          ? L"Type a name, then press Enter."
                                : !g_fixes.looks    ? L"Turned off above, with their hotkeys."
@@ -708,6 +711,50 @@ static void delete_preset() {
     refresh_buttons();
 }
 
+// Overwrite puts the look that's in the game now in the chosen preset's place, name kept. It takes two presses.
+static void overwrite() {
+    load_presets();
+    const pm::Preset* p = chosen_preset();
+    if (!p || g_taking) return;
+    if (g_sure != p->id) {
+        g_sure = p->id;
+        g_over_until = GetTickCount64() + 5000;
+        note(L"Press Sure? to replace " + widen(p->name) + L" with the look your character has in the game now.");
+    } else {
+        g_sure = 0;
+        if (!pm::looks_ask(g_data.c_str())) return note(L"Couldn't ask the game.");
+        g_taking = p->id;
+        g_over_until = GetTickCount64() + 3000;
+        note(L"");
+    }
+    SetTimer(g_wnd, ID_FAST, 100, nullptr);
+}
+static void overwrite_goes_on() {  // every 100 ms
+    pm::Look l;
+    const bool late = GetTickCount64() > g_over_until;
+    if (g_sure) {
+        if (late || g_sure != g_chosen) g_sure = 0, note(L"");
+    } else if (g_taking && pm::looks_answered(g_data.c_str(), &l)) {
+        pm::Preset p;
+        wchar_t path[MAX_PATH];
+        char text[pm::LOOK_TEXT];
+        const bool there = pm::looks_read(g_data.c_str(), g_taking, &p) && pm::looks_file(g_data.c_str(), g_taking, path);
+        const std::wstring name = widen(p.name);
+        pm::look_format(l, text, sizeof text, p.name);
+        if (!there) note(L"That preset is gone.");
+        else if (!memcmp(p.look.rec, l.rec, pm::LOOK_RECORD)) note(name + L" is that very look already.");
+        else if (!recycle(path)) note(L"Couldn't overwrite " + name + L".");
+        else if (!pm::looks_put(g_data.c_str(), path, text, true)) note(L"Couldn't write " + name + L". Its old look is in the Recycle Bin.");
+        else note(L"Overwrote " + name + L". Its old look is in the Recycle Bin.");
+        g_taking = 0;
+    } else if (g_taking && late) {
+        pm::looks_unask(g_data.c_str());
+        g_taking = 0;
+        note(!g_fixes.looks ? L"Nothing was overwritten: Look presets is off." : L"Nothing was overwritten: be in character creation, or playing a character, and try again.");
+    }
+    if (!g_sure && !g_taking) KillTimer(g_wnd, ID_FAST);
+}
+
 static void draw_button(const DRAWITEMSTRUCT& d) {
     const bool off = d.itemState & ODS_DISABLED, down = d.itemState & ODS_SELECTED, big = d.CtlID == ID_LAUNCH;
     const bool focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
@@ -768,6 +815,7 @@ static LRESULT CALLBACK button_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {  // 
 static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     switch (m) {
     case WM_COMMAND:
+        if (g_sure && LOWORD(wp) != ID_OVERWRITE) g_sure = 0, note(L"");
         if (LOWORD(wp) == ID_LAUNCH) {
             if (launch_game()) g_launched = GetTickCount64(), note(L"");
             else note(L"Couldn't start the game. Start it from Steam.");
@@ -811,6 +859,9 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         } else if (LOWORD(wp) == ID_DELETE) {
             if (g_renaming) end_rename(false);
             else delete_preset();
+        } else if (LOWORD(wp) == ID_OVERWRITE) {
+            overwrite();
+            refresh_buttons();
         } else if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {  // Enter and Escape
             end_rename(LOWORD(wp) == IDOK);
         }
@@ -825,7 +876,10 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         m->itemHeight = px(28);
         return TRUE;
     }
-    case WM_TIMER: refresh_buttons(); break;
+    case WM_TIMER:
+        if (wp == ID_FAST) overwrite_goes_on();
+        refresh_buttons();
+        break;
     case WM_DRAWITEM:
         if (((const DRAWITEMSTRUCT*)lp)->CtlType == ODT_MENU) draw_preset_item(*(const DRAWITEMSTRUCT*)lp);
         else draw_button(*(const DRAWITEMSTRUCT*)lp);
@@ -900,7 +954,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     wc.hInstance = inst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = g_bg;
-    wc.lpszClassName = L"DS2FreecamUpdater";
+    wc.lpszClassName = APP_CLASS;
     auto icon = [&](int w, int h) {  // app.rc; the exact size, so Windows doesn't shrink a bigger one
         return (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(w), GetSystemMetrics(h), 0);
     };
@@ -926,6 +980,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     for (int i = 0; i < 5; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
     g_rename = button(MARGIN + LEFT_W - 2 * 100 - GAP, LOOK_TOP, 100, 30, ID_RENAME);
     g_delete = button(MARGIN + LEFT_W - 100, LOOK_TOP, 100, 30, ID_DELETE);
+    g_overwrite = button(MARGIN + LEFT_W - 3 * 100 - 2 * GAP, LOOK_TOP, 100, 30, ID_OVERWRITE);
     g_look = button(MARGIN, LOOK_TOP + DZ_ROW, LEFT_W, 30, ID_LOOK);
     g_name = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, px(MARGIN + 10), px(LOOK_TOP + DZ_ROW + 8), px(LEFT_W - 20),
                            px(18), g_wnd, (HMENU)(INT_PTR)ID_NAME, inst, nullptr);
