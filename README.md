@@ -84,12 +84,13 @@ armour, weapons and shadow, in every camera mode, and brings them back. Only the
 still there, so the area around stays loaded, and enemies can still see and hit it. It stays hidden through loading
 screens, and is back when the game restarts.
 
-**Save a look**: on the character creation screen, **L3+X** or **F1** saves the character's whole look, face and body,
-and **L3+Y** or **F2** puts it back on another character there, gender included. Name, class and gift stay as you
-chose them. To reuse the look of a character you already have, load that save and hold **F1** for a second while
-playing: its look becomes the saved one. This works with the app closed too; there's no text on screen then, so
-Windows plays a sound instead. Looks can't be loaded anywhere but on the creation screen. One look is kept, in
-`%LOCALAPPDATA%\ds2-freecam\look.txt`, and the one before it in `look-previous.txt`.
+**Look presets**: on the character creation screen, **L3+X** or **F1** saves the character's whole look, face and
+body, as a new preset, and **L3+Y** or **F2** puts the chosen preset on another character there, gender included.
+Name, class and gift stay as you chose them. The app lists the presets: choose the one to load, name them or delete
+them. The last one saved is chosen by itself. To reuse the look of a character you already have, load that save and
+hold **F1** for a second while playing. All of it works with the app closed too; there's no text on screen then, so
+Windows plays a sound instead. Looks can't be loaded anywhere but on the creation screen. The presets are in
+`%LOCALAPPDATA%\ds2-freecam\looks`, one small file each.
 
 **Play as nearest NPC** (Misc tab, a first version, not yet tried in game) lets you walk as an NPC standing within
 15 m: the left stick walks and B runs, as the camera on screen sees it (ZQSD and Space on the keyboard). Your own

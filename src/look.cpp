@@ -1,7 +1,7 @@
 // Saves the look made on the character creation screen and puts it back there on another character:
-// L3+X or F1 saves, L3+Y or F2 loads, gender included. One look, in look.txt with the mod's
-// other files; the one before it stays in look-previous.txt. F1 held for a second while playing saves the look of
-// the character being played, so one from an older save can be used again.
+// L3+X or F1 saves, L3+Y or F2 loads, gender included. Each save is a preset of its own (looks.h); the app names
+// them and chooses the one that's loaded. F1 held for a second while playing saves the look of the character being
+// played, so one from an older save can be used again.
 //
 // The creation screen shows a double of the player, not the player (read in the Scholar 1.03 exe). Its
 // FeGroupCharaMakingTop (update at rva 0xec0c0) points at +0xC0 to the screen's data, where +0x3E20 is the
@@ -16,7 +16,7 @@
 // None of this needs the app open; without it there's no text on screen, so a sound says what happened.
 #include "common.h"
 #include "imgui.h"
-#include "look.h"
+#include "looks.h"
 #include "MinHook.h"
 
 namespace pm {
@@ -44,7 +44,7 @@ static uint8_t* g_stored;  // the character model's own function that gives the 
 static volatile ULONGLONG g_seen;  // when the screen last updated
 static const char* volatile g_note;
 static volatile ULONGLONG g_note_at;
-static volatile LONG g_have;       // a look is saved
+static char g_hint[LOOK_NAME + 80];  // the shortcuts, while the screen is open
 static Look g_wait;                // just loaded, looked at again once the model has been rebuilt
 static int g_wait_tries;
 static ULONGLONG g_wait_at;
@@ -54,6 +54,23 @@ static void note(const char* text, bool ok = false) {
     g_note_at = GetTickCount64();
     if (!mod_on()) MessageBeep(ok ? MB_OK : MB_ICONHAND);
     logf("look: %s", text);
+}
+
+// The same with a preset's name in it. The renderer may still be reading the last one, so each has its own room.
+static void note_name(const char* fmt, const char* name) {
+    static char text[4][LOOK_NAME + 64];
+    static int at;
+    at = (at + 1) % 4;
+    snprintf(text[at], sizeof text[at], fmt, name);
+    note(text[at], true);
+}
+
+// Saves it and has it be the one that's loaded next.
+static void store(const Look& l) {
+    Preset p;
+    const Added a = looks_add(data_dir(), l, &p);
+    if (a == ADD_FAILED || !looks_choose(data_dir(), p.id)) return note("The look couldn't be saved");
+    note_name(a == ADD_NEW ? "Look saved: %s" : "This look is saved already: %s", p.name);
 }
 
 static uint8_t* call_target(uint8_t* call) { return call + 5 + *(int32_t*)(call + 1); }
@@ -90,55 +107,20 @@ static bool apply_record(uint8_t* data, const uint8_t* rec) {
     return g_apply(data + DATA_DOUBLE, 0, buf);
 }
 
-static bool read_look(Look* l) {
-    char text[LOOK_TEXT];
-    return read_data_file(L"look.txt", text, sizeof text) && look_parse(text, l);
-}
-
-static bool file_paths(wchar_t* path, wchar_t* tmp, wchar_t* before) {
-    const wchar_t* dir = data_dir();
-    if (!dir[0] || lstrlenW(dir) > MAX_PATH - 24) return false;
-    lstrcpyW(before, dir);
-    lstrcatW(before, L"look-previous.txt");
-    lstrcpyW(path, dir);
-    lstrcatW(path, L"look.txt");
-    lstrcpyW(tmp, path);
-    lstrcatW(tmp, L".tmp");
-    return true;
-}
-
-static bool write_look(const Look& l) {
-    wchar_t path[MAX_PATH], tmp[MAX_PATH], before[MAX_PATH];
-    char text[LOOK_TEXT];
-    if (!file_paths(path, tmp, before)) return false;
-    const DWORD n = (DWORD)look_format(l, text, sizeof text);
-    HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD put = 0;
-    const bool ok = WriteFile(h, text, n, &put, nullptr) && put == n;
-    CloseHandle(h);
-    Look old;
-    if (ok && read_look(&old) && look_sum(old) != look_sum(l)) CopyFileW(path, before, FALSE);
-    if (ok && MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING)) return true;
-    DeleteFileW(tmp);
-    return false;
-}
-
 static void save(uint8_t* data) {
     Look l = {};
     if (!read_record(data, l.rec)) return note("Not ready yet, try again in a moment");
     memcpy(l.choice, data + DATA_STATE + STATE_CHOICES, sizeof l.choice);
-    if (!write_look(l)) return note("The look couldn't be saved");
-    g_have = 1;
     logf("look: choices %d %d %d %d %d %d %d %d", l.choice[2], l.choice[3], l.choice[4], l.choice[5], l.choice[6], l.choice[7],
          l.choice[8], l.choice[9]);
-    note("Look saved", true);
+    store(l);
 }
 
 static void load(uint8_t* data) {
-    Look l;
+    Preset p;
+    const Look& l = p.look;
     uint8_t now[LOOK_RECORD];
-    if (!read_look(&l)) return note("No saved look yet");
+    if (!looks_chosen(data_dir(), &p)) return note("No saved look yet");
     if (!read_record(data, now)) return note("Not ready yet, try again in a moment");
     uint8_t* state = data + DATA_STATE;
     const bool other = !l.rec[LOOK_GENDER] != !now[LOOK_GENDER];
@@ -149,7 +131,7 @@ static void load(uint8_t* data) {
     g_wait = l;
     g_wait_tries = other ? 6 : 1;
     g_wait_at = GetTickCount64() + 400;
-    note("Look loaded", true);
+    note_name("Look loaded: %s", p.name);
 }
 
 // A little later: is it still that look? Another gender's head is loaded from the disk and may come in as
@@ -197,12 +179,19 @@ static void __fastcall hk_update(uint8_t* top, float dt, bool active, void* inpu
     if (data && !top[TOP_CLOSING]) {
         const ULONGLONG now = GetTickCount64();
         if (now - g_seen > 1000) {  // just opened
-            Look l;
-            g_have = read_look(&l);
             g_wait_tries = 0;
             logf("look: the creation screen is open");
         }
         g_seen = now;
+        static ULONGLONG looked;
+        if (mod_on() && now - looked > 1000) {  // the app may have chosen or named one since
+            looked = now;
+            Preset p;
+            char s[sizeof g_hint];
+            if (looks_chosen(data_dir(), &p)) snprintf(s, sizeof s, "Save look: L3+X or F1     Load %s: L3+Y or F2", p.name);
+            else snprintf(s, sizeof s, "Save look: L3+X or F1");
+            if (strcmp(s, g_hint)) memcpy(g_hint, s, sizeof s);
+        }
         buttons(data);
         look_again(data);
     }
@@ -220,8 +209,7 @@ static void save_playing() {
     Look l;
     if (!model || (*(uint8_t***)model)[0x68 / 8] != g_stored || !look_from_record(virt(model, 0x68), &l))
         return note("This character's look couldn't be read");
-    if (!write_look(l)) return note("The look couldn't be saved");
-    note("This character's look is saved", true);
+    store(l);
 }
 
 static void __fastcall hk_camera(uint8_t* self, float* dt) {
@@ -263,6 +251,7 @@ void look_init() {
     static bool done;
     if (done) return;
     done = true;
+    looks_import(data_dir());
     xinput_init();       // the pad, for our shortcuts,
     xinput_game_hook();  // and to keep them from the game
     uint8_t* update = find_pattern(
@@ -309,9 +298,7 @@ void look_draw(float px, float py, float pw) {
     ImGuiWindowFlags fl = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
     if (ImGui::Begin("Look", nullptr, fl))
-        ImGui::TextUnformatted(fresh    ? g_note
-                               : g_have ? "Save look: L3+X or F1     Load look: L3+Y or F2"
-                                        : "Save look: L3+X or F1");
+        ImGui::TextUnformatted(fresh ? g_note : g_hint);
     ImGui::End();
 }
 
