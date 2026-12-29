@@ -48,6 +48,7 @@ static const char* volatile g_note;
 static volatile ULONGLONG g_note_at;
 static char g_hint[LOOK_NAME + 80];  // the shortcuts, while the screen is open
 static Look g_wait;                // just loaded, looked at again once the model has been rebuilt
+static int g_wait_id;              // its preset
 static int g_wait_tries;
 static ULONGLONG g_wait_at;
 
@@ -64,6 +65,16 @@ static void note_name(const char* fmt, const char* name) {
     at = (at + 1) % 4;
     snprintf(text[at], sizeof text[at], fmt, name);
     note(text[at]);
+}
+
+// The game rounds a look down a little each time it's put on and read back. So what came back after loading is kept:
+// saving that is no new look, but the preset it came from.
+static uint8_t g_back[LOOK_RECORD];
+static int g_back_id;  // 0: none
+static void came_back(const uint8_t* now) {
+    if (!g_wait_id || !look_same(now, g_wait.rec)) return;
+    memcpy(g_back, now, LOOK_RECORD);
+    g_back_id = g_wait_id;
 }
 
 // Saves it and has it be the one that's loaded next.
@@ -111,7 +122,9 @@ static bool apply_record(uint8_t* data, const uint8_t* rec) {
 static void save(uint8_t* data) {
     Look l = {};
     if (!read_record(data, l.rec)) return note("Not ready yet, try again in a moment");
-    memcpy(l.choice, data + DATA_STATE + STATE_CHOICES, sizeof l.choice);
+    Preset p;
+    if (g_back_id && !memcmp(l.rec, g_back, LOOK_RECORD) && looks_read(data_dir(), g_back_id, &p) && look_same(p.look.rec, g_back)) l = p.look;
+    else memcpy(l.choice, data + DATA_STATE + STATE_CHOICES, sizeof l.choice);
     logf("look: choices %d %d %d %d %d %d %d %d", l.choice[2], l.choice[3], l.choice[4], l.choice[5], l.choice[6], l.choice[7],
          l.choice[8], l.choice[9]);
     store(l);
@@ -130,8 +143,10 @@ static void load(uint8_t* data) {
     if (!apply_record(data, l.rec)) return note("Not ready yet, try again in a moment");
     memcpy(state + STATE_CHOICES + 8, l.choice + 2, sizeof l.choice - 8);  // what the menu shows as chosen
     g_wait = l;
+    g_wait_id = p.id;
     g_wait_tries = other ? 6 : 1;
     g_wait_at = GetTickCount64() + 400;
+    if (read_record(data, now)) came_back(now);
     note_name("Look loaded: %s", p.name);
 }
 
@@ -143,6 +158,7 @@ static void look_again(uint8_t* data) {
     g_wait_tries--;
     uint8_t now[LOOK_RECORD];
     const bool there = read_record(data, now);
+    if (there) came_back(now);
     const bool same = there && look_same(now, g_wait.rec);
     int first = -1, n = 0;
     if (there && !same)

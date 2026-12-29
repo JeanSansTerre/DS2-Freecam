@@ -733,15 +733,20 @@ static void draw_button(const DRAWITEMSTRUCT& d) {
 }
 
 static WNDPROC g_button_proc;
+static void set_hot(HWND b) {
+    const HWND was = g_hot;
+    if (was == b) return;
+    g_hot = b;
+    if (was) KillTimer(was, 1), InvalidateRect(was, nullptr, FALSE);  // both: the mouse may go straight from one to the next
+    if (b) SetTimer(b, 1, 100, nullptr), InvalidateRect(b, nullptr, FALSE);
+}
 static LRESULT CALLBACK button_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {  // a button that knows the mouse is on it
-    if (m == WM_MOUSEMOVE && g_hot != w) {
-        g_hot = w;
-        TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, w, 0};
-        TrackMouseEvent(&t);
-        InvalidateRect(w, nullptr, FALSE);
-    } else if (m == WM_MOUSELEAVE && g_hot == w) {
-        g_hot = nullptr;
-        InvalidateRect(w, nullptr, FALSE);
+    if (m == WM_MOUSEMOVE) {
+        set_hot(w);
+    } else if (m == WM_TIMER && wp == 1) {  // Windows doesn't always say that the mouse has left, so we look
+        POINT p;
+        if (g_hot == w && (!GetCursorPos(&p) || WindowFromPoint(p) != w)) set_hot(nullptr);
+        return 0;
     }
     return CallWindowProcW(g_button_proc, w, m, wp, lp);
 }
