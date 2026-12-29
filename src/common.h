@@ -90,6 +90,7 @@ void hide_draw(float px, float py, float pw);
 // look.cpp: saves a look on the character creation screen and loads it there (L3+X / F1, L3+Y / F2),
 // and saves a playing character's (F1 held). It works with the app closed too.
 void look_init();                                // init_thread; once, further calls do nothing
+void look_switch(bool on);                       // init_thread, twice a second: the presets and their shortcuts
 void look_hide_from_game(DWORD user, WORD* buttons);         // xinput proxy: drops our chords' buttons
 void look_draw(float px, float py, float pw);    // render thread: the shortcuts, while the screen is open
 

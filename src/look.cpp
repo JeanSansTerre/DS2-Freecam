@@ -41,6 +41,8 @@ typedef void(__fastcall* CameraFn)(uint8_t* self, float* dt);
 static CameraFn o_camera;
 static uint8_t* g_stored;  // the character model's own function that gives the record a save holds
 
+static volatile LONG g_on;         // switched on in the app
+static uint8_t *g_update_at, *g_camera_at;  // hooked while that's so; null: not found
 static volatile ULONGLONG g_seen;  // when the screen last updated
 static const char* volatile g_note;
 static volatile ULONGLONG g_note_at;
@@ -197,7 +199,7 @@ static void __fastcall hk_update(uint8_t* top, float dt, bool active, void* inpu
     o_update(top, dt, active, input);
 }
 
-static bool screen_open() { return GetTickCount64() - g_seen < 300; }
+static bool screen_open() { return g_on && GetTickCount64() - g_seen < 300; }
 
 static void save_playing() {
     uint8_t* gm = (uint8_t*)*game_manager_ptr();
@@ -241,8 +243,9 @@ static void playing_init() {
     uint8_t* camera = find_pattern("40 55 56 57 48 8D 6C 24 B9 48 81 EC D0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 27 80 79 10 00 48 8B F2 48 8B F9 0F 84");
     g_stored = find_pattern("40 53 48 83 EC 20 48 8B D9 48 8B 49 28 48 8B 01 FF 50 50 48 8B 4B 28 0F B6 50 08 88 93 89 0F 00 00");
     if (!camera || !g_stored || !game_manager_ptr() ||
-        MH_CreateHook(camera, (void*)hk_camera, (void**)&o_camera) != MH_OK || MH_EnableHook(camera) != MH_OK)
+        MH_CreateHook(camera, (void*)hk_camera, (void**)&o_camera) != MH_OK)
         return logf("look: no saving while playing (%d %d %d)", !!camera, !!g_stored, !!game_manager_ptr());
+    g_camera_at = camera;
     logf("look: F1 held saves the playing character's");
 }
 
@@ -271,12 +274,24 @@ void look_init() {
     g_face_of = (FaceFn)call_target(leave + 40);
     g_apply = (ApplyFn)call_target(copy + 22);
     g_choose = (ChooseFn)choose;
-    if (MH_CreateHook(update, (void*)hk_update, (void**)&o_update) != MH_OK || MH_EnableHook(update) != MH_OK) {
+    if (MH_CreateHook(update, (void*)hk_update, (void**)&o_update) != MH_OK) {
         logf("look: hook FAILED");
         return;
     }
     playing_init();
+    g_update_at = update;
     logf("look: ready, creation screen at rva %llx", (unsigned long long)(update - (uint8_t*)game_base()));
+}
+
+// Off: both places are the game's own code again, and no shortcut does anything.
+void look_switch(bool on) {
+    if (!g_update_at || on == !!g_on) return;
+    if (!on) InterlockedExchange(&g_on, 0);
+    bool ok = true;
+    for (uint8_t* p : {g_update_at, g_camera_at})
+        if (p) ok = (on ? MH_EnableHook(p) : MH_DisableHook(p)) == MH_OK && ok;
+    if (on) InterlockedExchange(&g_on, 1);
+    logf("look: presets %s%s", on ? "on" : "off", ok ? "" : ", but not all of it could be set");
 }
 
 // On the creation screen, X and Y with L3 held are ours, until they're let go.
@@ -290,7 +305,7 @@ void look_hide_from_game(DWORD user, WORD* b) {
 }
 
 void look_draw(float px, float py, float pw) {
-    const bool fresh = g_note && GetTickCount64() - g_note_at < 3000;
+    const bool fresh = g_on && g_note && GetTickCount64() - g_note_at < 3000;
     if (!screen_open() && !fresh) return;
     ImGui::SetNextWindowPos(ImVec2(px + pw / 2, py + 20), ImGuiCond_Always, ImVec2(0.5f, 0));
     ImGui::SetNextWindowBgAlpha(0.55f);
