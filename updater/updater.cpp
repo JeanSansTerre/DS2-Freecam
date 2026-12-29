@@ -733,19 +733,33 @@ static void draw_button(const DRAWITEMSTRUCT& d) {
 }
 
 static WNDPROC g_button_proc;
+static bool under_mouse(HWND w) {
+    POINT p;
+    return GetCursorPos(&p) && WindowFromPoint(p) == w;
+}
 static void set_hot(HWND b) {
     const HWND was = g_hot;
     if (was == b) return;
     g_hot = b;
-    if (was) KillTimer(was, 1), InvalidateRect(was, nullptr, FALSE);  // both: the mouse may go straight from one to the next
-    if (b) SetTimer(b, 1, 100, nullptr), InvalidateRect(b, nullptr, FALSE);
+    if (was) {  // both: the mouse may go straight from one to the next
+        KillTimer(was, 1);
+        InvalidateRect(was, nullptr, FALSE);
+        UpdateWindow(was);
+    }
+    if (b) {
+        TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, b, 0};
+        TrackMouseEvent(&t);
+        SetTimer(b, 1, 30, nullptr);
+        InvalidateRect(b, nullptr, FALSE);
+    }
 }
 static LRESULT CALLBACK button_proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {  // a button that knows the mouse is on it
     if (m == WM_MOUSEMOVE) {
-        set_hot(w);
+        if (under_mouse(w)) set_hot(w);  // a fast mouse is past it by now
+    } else if (m == WM_MOUSELEAVE) {
+        if (g_hot == w) set_hot(nullptr);
     } else if (m == WM_TIMER && wp == 1) {  // Windows doesn't always say that the mouse has left, so we look
-        POINT p;
-        if (g_hot == w && (!GetCursorPos(&p) || WindowFromPoint(p) != w)) set_hot(nullptr);
+        if (g_hot == w && !under_mouse(w)) set_hot(nullptr);
         return 0;
     }
     return CallWindowProcW(g_button_proc, w, m, wp, lp);
@@ -827,6 +841,7 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         refresh_buttons();
         InvalidateRect(w, nullptr, FALSE);
         break;
+    case WM_MOUSEMOVE: set_hot(nullptr); break;  // it's between the buttons
     case WM_ERASEBKGND: return 1;  // paint() covers everything
     case WM_PAINT: paint(w); break;
     case WM_INPUTLANGCHANGE:  // another keyboard layout: other letters
