@@ -18,7 +18,6 @@ static const Control CONTROLS[] = {
     {L"On the character creation screen (app open or not)"},
     {L"Save the look", L"L3 + X", L"F1"},
     {L"Load the saved look", L"L3 + Y", L"F2"},
-    {L"Load it but keep the gender", L"L3 + RB", L"F4"},
     {L"While playing: save your character's look", L"-", L"hold F1"},
 
     {L"Travelling shots"},

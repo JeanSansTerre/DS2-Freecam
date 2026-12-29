@@ -47,11 +47,6 @@ int main() {
     check(!memcmp(r.choice, want, sizeof want), "and the choices follow from it");
     c[0x94] = 0x7F, c[0x95] = 0x7F, c[0x96] = 0xFF, c[0x98] = 5;
     check(look_from_record(c, &r) && r.choice[4] == 0 && r.choice[5] == 0 && r.choice[6] == 0 && r.choice[8] == -1 && r.choice[9] == 5, "also where it says none");
-    Look k = r;
-    look_keep_gender(&k, false, 0);
-    check(k.rec[LOOK_GENDER] == 0 && k.choice[2] == 0, "the gender can be left as it is");
-    k.rec[LOOK_GENDER] = r.rec[LOOK_GENDER], k.choice[2] = r.choice[2];
-    check(!memcmp(&k, &r, sizeof k), "and nothing else changes");
     if (!fails) printf("look ok\n");
     return fails;
 }
