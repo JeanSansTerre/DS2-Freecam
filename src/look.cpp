@@ -1,5 +1,5 @@
 // Saves the look made on the character creation screen and puts it back there on another character:
-// L3+X or F1 saves, L3+Y or F2 loads, L3+RB or F4 loads all but the gender. One look, in look.txt with the mod's
+// L3+X or F1 saves, L3+Y or F2 loads, gender included. One look, in look.txt with the mod's
 // other files; the one before it stays in look-previous.txt. F1 held for a second while playing saves the look of
 // the character being played, so one from an older save can be used again.
 //
@@ -135,13 +135,12 @@ static void save(uint8_t* data) {
     note("Look saved", true);
 }
 
-static void load(uint8_t* data, bool with_gender) {
+static void load(uint8_t* data) {
     Look l;
     uint8_t now[LOOK_RECORD];
     if (!read_look(&l)) return note("No saved look yet");
     if (!read_record(data, now)) return note("Not ready yet, try again in a moment");
     uint8_t* state = data + DATA_STATE;
-    if (!with_gender) look_keep_gender(&l, now[LOOK_GENDER] != 0, ((int32_t*)(state + STATE_CHOICES))[2]);
     const bool other = !l.rec[LOOK_GENDER] != !now[LOOK_GENDER];
     // The menu's own way to change gender, then the look, which goes on top of the new body.
     if (other) g_choose(state, 2, l.rec[LOOK_GENDER] ? 1 : 0);
@@ -150,7 +149,7 @@ static void load(uint8_t* data, bool with_gender) {
     g_wait = l;
     g_wait_tries = other ? 6 : 1;
     g_wait_at = GetTickCount64() + 400;
-    note(with_gender ? "Look loaded" : "Look loaded, gender kept", true);
+    note("Look loaded", true);
 }
 
 // A little later: is it still that look? Another gender's head is loaded from the disk and may come in as
@@ -171,7 +170,7 @@ static void look_again(uint8_t* data) {
 }
 
 static void buttons(uint8_t* data) {
-    static bool was_save, was_load, was_body;
+    static bool was_save, was_load;
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     const bool front = pid == GetCurrentProcessId();
@@ -185,16 +184,12 @@ static void buttons(uint8_t* data) {
     const bool l3 = (b & XINPUT_GAMEPAD_LEFT_THUMB) != 0;
     const bool s = (l3 && (b & XINPUT_GAMEPAD_X)) || (front && (GetAsyncKeyState(VK_F1) & 0x8000));
     const bool l = (l3 && (b & XINPUT_GAMEPAD_Y)) || (front && (GetAsyncKeyState(VK_F2) & 0x8000));
-    const bool f4 = front && (GetAsyncKeyState(VK_F4) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);  // not Alt+F4
-    const bool n = (l3 && (b & XINPUT_GAMEPAD_RIGHT_SHOULDER)) || f4;
-    const bool do_save = s && !was_save, do_load = l && !was_load, do_body = n && !was_body;
+    const bool do_save = s && !was_save, do_load = l && !was_load;
     was_save = s;
     was_load = l;
-    was_body = n;
     if (g_photo_mode || ui_panel_open()) return;  // the pad is the camera's or the settings' then
     if (do_save) save(data);
-    else if (do_load) load(data, true);
-    else if (do_body) load(data, false);
+    else if (do_load) load(data);
 }
 
 static void __fastcall hk_update(uint8_t* top, float dt, bool active, void* input) {
@@ -296,13 +291,12 @@ void look_init() {
     logf("look: ready, creation screen at rva %llx", (unsigned long long)(update - (uint8_t*)game_base()));
 }
 
-// On the creation screen, X, Y and RB with L3 held are ours, until they're let go.
+// On the creation screen, X and Y with L3 held are ours, until they're let go.
 void look_hide_from_game(DWORD user, WORD* b) {
     static volatile WORD hidden_by[XUSER_MAX_COUNT];  // per pad: an idle second pad mustn't clear it
     volatile WORD& hidden = hidden_by[user % XUSER_MAX_COUNT];
     WORD h = hidden & *b;
-    if (screen_open() && (*b & XINPUT_GAMEPAD_LEFT_THUMB)) 
-        h |= *b & (XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    if (screen_open() && (*b & XINPUT_GAMEPAD_LEFT_THUMB)) h |= *b & (XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y);
     hidden = h;
     *b &= ~h;
 }
@@ -316,7 +310,7 @@ void look_draw(float px, float py, float pw) {
                           ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
     if (ImGui::Begin("Look", nullptr, fl))
         ImGui::TextUnformatted(fresh    ? g_note
-                               : g_have ? "Save look: L3+X or F1     Load look: L3+Y or F2     Load without gender: L3+RB or F4"
+                               : g_have ? "Save look: L3+X or F1     Load look: L3+Y or F2"
                                         : "Save look: L3+X or F1");
     ImGui::End();
 }

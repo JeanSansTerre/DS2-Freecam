@@ -57,12 +57,6 @@ inline bool look_parse(const char* text, Look* out) {
     return true;
 }
 
-// The same look on a body of the other gender. The game's own gender choice leaves everything else as it is too.
-inline void look_keep_gender(Look* l, bool female, int32_t choice) {
-    l->rec[LOOK_GENDER] = female;
-    l->choice[2] = choice;
-}
-
 // The look of a character that's already playing: its record, and the menu's choices worked out from that as the
 // game does it (0xe2450). Which ready-made face it started from isn't in the record: the first is taken.
 // False: an empty record, not a character's.
