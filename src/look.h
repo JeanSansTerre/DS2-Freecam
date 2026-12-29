@@ -24,13 +24,25 @@ inline uint32_t look_sum(const Look& l) {
     return h;
 }
 
-const int LOOK_TEXT = 640;  // room for the file
-inline int look_format(const Look& l, char* out, size_t n) {
+const int LOOK_NAME = 164;  // room for a preset's name: 40 characters of up to 4 bytes
+const int LOOK_TEXT = 900;  // room for the file
+inline int look_format(const Look& l, char* out, size_t n, const char* name = "") {
     int k = snprintf(out, n, "ds2 look 1\nrecord=");
     for (int i = 0; i < LOOK_RECORD; i++) k += snprintf(out + k, n - k, "%02x", l.rec[i]);
     k += snprintf(out + k, n - k, "\nchoices=");
     for (int i = 2; i < LOOK_CHOICES; i++) k += snprintf(out + k, n - k, "%d ", (int)l.choice[i]);
-    return k + snprintf(out + k, n - k, "\nsum=%08x\n", look_sum(l));
+    k += snprintf(out + k, n - k, "\nsum=%08x\n", look_sum(l));
+    if (name[0]) k += snprintf(out + k, n - k, "name=%.*s\n", LOOK_NAME - 1, name);
+    return k;
+}
+// The name in the file, empty if it has none. After the sum, so whatever it says can't be taken for the look.
+inline void look_name(const char* text, char out[LOOK_NAME]) {
+    const char* p = strstr(text, "\nsum=");
+    p = p ? strstr(p, "\nname=") : nullptr;
+    int n = 0;
+    if (p)
+        for (p += 6; *p && *p != '\r' && *p != '\n' && n < LOOK_NAME - 1; p++) out[n++] = *p;
+    out[n] = 0;
 }
 
 // False: not a whole file of ours, *out is left as it was. The sum keeps anything damaged out of the game.

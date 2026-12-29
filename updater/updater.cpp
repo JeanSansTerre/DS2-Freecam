@@ -1,5 +1,6 @@
 // The DS2 Freecam app: a small window, in the look of the in-game panels (src/ui.cpp), that turns
-// the mod on, starts the game, installs the newest build, sets the stick deadzone and a few small fixes, and lists the controls.
+// the mod on, starts the game, installs the newest build, chooses and names the look presets, sets the stick deadzone and a few
+// small fixes, and lists the controls.
 //
 // Put DS2Freecam-Update.exe in the game folder, next to DarkSoulsII.exe. The Update button asks
 // GitHub for the latest release of the (public) DS2-Freecam repository, downloads its files and
@@ -13,7 +14,8 @@
 //
 // The stick deadzone is for playing normally, so it's apart from that: it's kept in deadzone.txt
 // (src/deadzone.h), which the DLL goes by whether this is open or not. So are the jump fix, the
-// logo skip, starting offline and the faster menu, in fixes.txt (src/fixes.h).
+// logo skip, starting offline and the faster menu, in fixes.txt (src/fixes.h), and the look presets
+// that are saved in the game (src/looks.h).
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
 #define UNICODE
@@ -31,6 +33,7 @@
 #include "uifont.h"
 #include "../src/deadzone.h"
 #include "../src/fixes.h"
+#include "../src/looks.h"
 
 #ifndef FC_VERSION
 #define FC_VERSION "dev"
@@ -41,12 +44,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOK, ID_RENAME, ID_DELETE, ID_NAME, ID_TIMER, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[4];
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[4], g_look, g_rename, g_delete, g_name;
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -209,6 +212,37 @@ static void load_fixes() {
     if (read_file(g_data + L"fixes.txt", s)) pm::fixes_parse(s.c_str(), &g_fixes);
 }
 
+// ---- the look presets
+static std::vector<pm::Preset> g_presets;
+static int g_chosen;    // its number, 0 with none
+static int g_renaming;  // the one whose name is being typed
+
+static const pm::Preset* chosen_preset() {
+    for (const pm::Preset& p : g_presets)
+        if (p.id == g_chosen) return &p;
+    return nullptr;
+}
+static bool load_presets() {  // true: something changed
+    std::vector<pm::Preset> now = pm::looks_all(g_data.c_str());
+    pm::Preset c;
+    const int chosen = pm::looks_chosen(g_data.c_str(), &c) ? c.id : 0;
+    bool same = now.size() == g_presets.size() && chosen == g_chosen;
+    for (size_t i = 0; same && i < now.size(); i++) same = now[i].id == g_presets[i].id && !strcmp(now[i].name, g_presets[i].name);
+    if (same) return false;
+    g_presets.swap(now);
+    g_chosen = chosen;
+    return true;
+}
+// To the Recycle Bin, so a slip can be undone.
+static bool recycle(const wchar_t* path) {
+    std::wstring from = std::wstring(path) + L'\0';  // (a list, so it ends in two)
+    SHFILEOPSTRUCTW op{};
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+    return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
+}
+
 static bool game_running() {
     HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (h == INVALID_HANDLE_VALUE) return false;
@@ -339,7 +373,8 @@ static const int MARGIN = 20, LEFT_W = 440, BUTTON_TOP = 92, BIG_H = 46, SMALL_H
 static const int DZ_TOP = BUTTON_TOP + BIG_H + GAP + SMALL_H + 22, DZ_ROW = 34, DZ_H = 3 * DZ_ROW + 24;  // the deadzone's part
 static const int STEP_W = 34, VALUE_W = 56, STEP_X = MARGIN + LEFT_W - 2 * STEP_W - VALUE_W;
 static const int FIX_TOP = DZ_TOP + DZ_H + 11, FIX_H = 4 * DZ_ROW + 24;  // the jump fix, the logos, offline and the menu
-static const int NOTE_TOP = FIX_TOP + FIX_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
+static const int LOOK_TOP = FIX_TOP + FIX_H + 11, LOOK_H = 2 * DZ_ROW + 24;  // the look presets
+static const int NOTE_TOP = LOOK_TOP + LOOK_H + 14, NOTE_H = 56, LIST_TOP = NOTE_TOP + NOTE_H + 8;
 
 static std::wstring settings_path() { return g_data + L"app.txt"; }
 static void load_settings() {
@@ -469,6 +504,11 @@ static void refresh_buttons() {
     set_button(g_fix[1], g_fixes.logos ? L"Turn off" : L"Turn on", true);
     set_button(g_fix[2], g_fixes.offline ? L"Turn off" : L"Turn on", true);
     set_button(g_fix[3], g_fixes.menu ? L"Turn off" : L"Turn on", true);
+    if (!g_renaming && load_presets()) InvalidateRect(g_wnd, nullptr, FALSE);
+    const pm::Preset* p = chosen_preset();
+    set_button(g_look, p ? widen(p->name).c_str() : L"None saved yet", p != nullptr);
+    set_button(g_rename, g_renaming ? L"OK" : L"Rename", p != nullptr);
+    set_button(g_delete, g_renaming ? L"Cancel" : L"Delete", p != nullptr);
     const bool dz = g_dz.on && held_by_game(DEADZONE_SIGNAL), jump = g_fixes.jump && held_by_game(JUMPFIX_SIGNAL);
     if (dz != g_dz_working || jump != g_jump_working) {
         g_dz_working = dz;
@@ -524,7 +564,7 @@ static void paint(HWND w) {
     // The deadzone: whether it's on and, with the game open, whether the game is getting it.
     HPEN line = CreatePen(PS_SOLID, 1, LINE);
     HGDIOBJ was_pen = SelectObject(dc, line);
-    for (int y : {DZ_TOP - 11, DZ_TOP + DZ_H, FIX_TOP + FIX_H}) MoveToEx(dc, l, px(y), nullptr), LineTo(dc, r, px(y));
+    for (int y : {DZ_TOP - 11, DZ_TOP + DZ_H, FIX_TOP + FIX_H, LOOK_TOP + LOOK_H}) MoveToEx(dc, l, px(y), nullptr), LineTo(dc, r, px(y));
     SelectObject(dc, was_pen);
     DeleteObject(line);
     auto row_at = [&](int top, int i) { return RECT{l, px(top + i * DZ_ROW), r, px(top + (i + 1) * DZ_ROW - 4)}; };
@@ -556,6 +596,17 @@ static void paint(HWND w) {
     draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 4 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
+    draw_text(dc, g_font, TEXT, g_presets.size() > 1 ? L"Look preset (" + std::to_wstring(g_presets.size()) + L" saved)" : L"Look preset",
+              row_at(LOOK_TOP, 0), DT_SINGLELINE | DT_VCENTER);
+    draw_text(dc, g_font, DIM, g_renaming          ? L"Type a name, then press Enter."
+                               : g_presets.empty() ? L"Character creation: L3+X or F1 saves one."
+                                                   : L"Character creation: L3+Y or F2 loads this one.",
+              {l, px(LOOK_TOP + 2 * DZ_ROW - 2), r, px(LOOK_TOP + LOOK_H - 4)}, DT_SINGLELINE | DT_VCENTER);
+    if (g_renaming) {  // the frame around the field
+        rc = row_at(LOOK_TOP, 1);
+        draw_box(dc, rc, BG, ACCENT, px(8));
+    }
+
     draw_text(dc, g_font, DIM, g_note, {l, px(NOTE_TOP), r, px(NOTE_TOP + NOTE_H)}, DT_WORDBREAK);
     if (g_open)
         for (const Text& t : g_texts) draw_text(dc, g_font, t.color, t.s, t.rc, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
@@ -566,6 +617,92 @@ static void paint(HWND w) {
     DeleteObject(bmp);
     DeleteDC(dc);
     EndPaint(w, &ps);
+}
+
+// The list the preset's button opens, in our colours. An item's number is its preset's.
+static void draw_preset_item(const DRAWITEMSTRUCT& d) {
+    const bool sel = d.itemState & ODS_SELECTED;
+    HBRUSH b = CreateSolidBrush(sel ? HOT : SEL);
+    FillRect(d.hDC, &d.rcItem, b);
+    DeleteObject(b);
+    SetBkMode(d.hDC, TRANSPARENT);
+    HGDIOBJ was = SelectObject(d.hDC, g_font);
+    RECT rc = d.rcItem;
+    const int mid = (rc.top + rc.bottom) / 2, x = rc.left + px(12);
+    const bool on = (int)d.itemID == g_chosen;
+    draw_box(d.hDC, {x, mid - px(4), x + px(9), mid - px(4) + px(9)}, on ? ACCENT : sel ? HOT : SEL, on ? ACCENT : DIM, px(9));
+    rc.left = x + px(18);
+    for (const pm::Preset& p : g_presets)
+        if (p.id == (int)d.itemID) draw_text(d.hDC, g_font, on ? ACCENT : TEXT, widen(p.name), rc, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    SelectObject(d.hDC, was);
+}
+static void pick_preset() {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    HBRUSH back = CreateSolidBrush(SEL);
+    MENUINFO mi{};
+    mi.cbSize = sizeof mi;
+    mi.fMask = MIM_BACKGROUND | MIM_STYLE;
+    mi.dwStyle = MNS_NOCHECK;
+    mi.hbrBack = back;
+    SetMenuInfo(menu, &mi);
+    for (const pm::Preset& p : g_presets) AppendMenuW(menu, MF_OWNERDRAW, p.id, nullptr);
+    RECT rc;
+    GetWindowRect(g_look, &rc);
+    TPMPARAMS keep{sizeof keep, rc};  // not over the button
+    const int id = (int)TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_VERTICAL, rc.left, rc.bottom, g_wnd, &keep);
+    DestroyMenu(menu);
+    DeleteObject(back);
+    if (id && id != g_chosen) note(pm::looks_choose(g_data.c_str(), id) ? L"" : L"Couldn't choose the preset.");
+    refresh_buttons();
+}
+static void end_rename(bool keep) {
+    if (!g_renaming) return;
+    if (keep) {
+        wchar_t text[64];
+        GetWindowTextW(g_name, text, 64);
+        std::wstring s = text;
+        while (!s.empty() && s.back() == L' ') s.pop_back();
+        while (!s.empty() && s[0] == L' ') s.erase(0, 1);  // (nothing left: back to "Preset 3")
+        note(pm::looks_rename(g_data.c_str(), g_renaming, narrow(s).c_str()) ? L"" : L"Couldn't rename the preset.");
+    }
+    g_renaming = 0;
+    SetFocus(g_rename);
+    ShowWindow(g_name, SW_HIDE);
+    ShowWindow(g_look, SW_SHOW);
+    refresh_buttons();
+    InvalidateRect(g_wnd, nullptr, FALSE);
+}
+static void begin_rename() {
+    load_presets();
+    const pm::Preset* p = chosen_preset();
+    if (!p) return refresh_buttons();
+    g_renaming = p->id;
+    SetWindowTextW(g_name, widen(p->name).c_str());
+    ShowWindow(g_look, SW_HIDE);
+    ShowWindow(g_name, SW_SHOW);
+    SetFocus(g_name);
+    SendMessageW(g_name, EM_SETSEL, 0, -1);
+    refresh_buttons();
+    InvalidateRect(g_wnd, nullptr, FALSE);
+}
+static void delete_preset() {
+    load_presets();
+    const pm::Preset* p = chosen_preset();
+    wchar_t path[MAX_PATH];
+    if (p && pm::looks_file(g_data.c_str(), p->id, path)) {
+        const std::wstring name = widen(p->name);
+        int next = 0;  // the one after it is chosen, or the one before
+        for (const pm::Preset& q : g_presets)
+            if (q.id < p->id || (q.id > p->id && next < p->id)) next = q.id;
+        if (recycle(path)) {
+            if (next) pm::looks_choose(g_data.c_str(), next);
+            note(L"Deleted " + name + L". Its file is in the Recycle Bin.");
+        } else {
+            note(L"Couldn't delete " + name + L".");
+        }
+    }
+    refresh_buttons();
 }
 
 static void draw_button(const DRAWITEMSTRUCT& d) {
@@ -579,6 +716,16 @@ static void draw_button(const DRAWITEMSTRUCT& d) {
     SetBkMode(d.hDC, TRANSPARENT);
     HGDIOBJ was = SelectObject(d.hDC, g_font);
     draw_text(d.hDC, g_font, off ? DIM : big ? ACCENT : TEXT, text, d.rcItem, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    if (d.CtlID == ID_LOOK && !off) {  // a small triangle: it opens a list
+        const int x = d.rcItem.right - px(16), y = (d.rcItem.top + d.rcItem.bottom) / 2, s = px(4);
+        const POINT t[3] = {{x - s, y - s / 2}, {x + s, y - s / 2}, {x, y + s / 2 + 1}};
+        HBRUSH b = CreateSolidBrush(DIM);
+        HGDIOBJ ob = SelectObject(d.hDC, b), op = SelectObject(d.hDC, GetStockObject(NULL_PEN));
+        Polygon(d.hDC, t, 3);
+        SelectObject(d.hDC, op);
+        SelectObject(d.hDC, ob);
+        DeleteObject(b);
+    }
     SelectObject(d.hDC, was);
 }
 
@@ -634,10 +781,33 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             else if (LOWORD(wp) == ID_MENU && g_running) note(L"The menu: from the next title screen.");
             refresh_buttons();
             InvalidateRect(w, nullptr, FALSE);
+        } else if (LOWORD(wp) == ID_LOOK) {
+            pick_preset();
+        } else if (LOWORD(wp) == ID_RENAME) {
+            if (g_renaming) end_rename(true);
+            else begin_rename();
+        } else if (LOWORD(wp) == ID_DELETE) {
+            if (g_renaming) end_rename(false);
+            else delete_preset();
+        } else if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {  // Enter and Escape
+            end_rename(LOWORD(wp) == IDOK);
         }
         break;
+    case WM_CTLCOLOREDIT:
+        SetTextColor((HDC)wp, TEXT);
+        SetBkColor((HDC)wp, BG);
+        return (LRESULT)g_bg;
+    case WM_MEASUREITEM: {
+        auto* m = (MEASUREITEMSTRUCT*)lp;
+        m->itemWidth = px(LEFT_W) - GetSystemMetrics(SM_CXMENUCHECK) - 2 * GetSystemMetrics(SM_CXFIXEDFRAME);  // (Windows adds the first)
+        m->itemHeight = px(28);
+        return TRUE;
+    }
     case WM_TIMER: refresh_buttons(); break;
-    case WM_DRAWITEM: draw_button(*(const DRAWITEMSTRUCT*)lp); return TRUE;
+    case WM_DRAWITEM:
+        if (((const DRAWITEMSTRUCT*)lp)->CtlType == ODT_MENU) draw_preset_item(*(const DRAWITEMSTRUCT*)lp);
+        else draw_button(*(const DRAWITEMSTRUCT*)lp);
+        return TRUE;
     case WM_STATUS: {
         auto* s = (std::wstring*)lp;
         note(*s);
@@ -687,6 +857,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     load_settings();
     load_deadzone();
     load_fixes();
+    pm::looks_import(g_data.c_str());
 
     HDC dc = GetDC(nullptr);
     g_dpi = GetDeviceCaps(dc, LOGPIXELSY);
@@ -730,6 +901,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     for (int i = 0; i < 4; i++)
         g_dz_step[i] = button(i % 2 ? MARGIN + LEFT_W - STEP_W : STEP_X, DZ_TOP + (1 + i / 2) * DZ_ROW, STEP_W, 30, ID_DEAD_LESS + i);
     for (int i = 0; i < 4; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
+    g_rename = button(MARGIN + LEFT_W - 2 * 100 - GAP, LOOK_TOP, 100, 30, ID_RENAME);
+    g_delete = button(MARGIN + LEFT_W - 100, LOOK_TOP, 100, 30, ID_DELETE);
+    g_look = button(MARGIN, LOOK_TOP + DZ_ROW, LEFT_W, 30, ID_LOOK);
+    g_name = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, px(MARGIN + 10), px(LOOK_TOP + DZ_ROW + 8), px(LEFT_W - 20),
+                           px(18), g_wnd, (HMENU)(INT_PTR)ID_NAME, inst, nullptr);
+    SendMessageW(g_name, WM_SETFONT, (WPARAM)g_font, FALSE);
+    SendMessageW(g_name, EM_SETLIMITTEXT, 40, 0);
     refresh_buttons();
     show_start_note();
     fit_window(true);

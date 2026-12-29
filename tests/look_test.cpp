@@ -37,6 +37,17 @@ int main() {
     memcpy(b, l.rec, sizeof b);
     b[LOOK_GENDER]++;
     check(!look_same(b, l.rec), "another gender does");
+    // names
+    char nm[LOOK_NAME], big[LOOK_NAME + 40];
+    look_name(t, nm);
+    check(!nm[0], "no name yet");
+    look_format(l, t, sizeof t, "Ch\xC3\xA9valier record=00 sum=1");
+    look_name(t, nm);
+    check(!strcmp(nm, "Ch\xC3\xA9valier record=00 sum=1") && look_parse(t, &r) && !memcmp(r.rec, l.rec, LOOK_RECORD), "a name comes back, whatever it says");
+    memset(big, 'x', sizeof big), big[sizeof big - 1] = 0;
+    const int m = look_format(l, t, sizeof t, big);
+    look_name(t, nm);
+    check(m < LOOK_TEXT && strlen(nm) == LOOK_NAME - 1 && look_parse(t, &r), "a long name is cut");
     // a playing character's record
     uint8_t c[LOOK_RECORD] = {};
     r = l;
