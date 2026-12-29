@@ -236,9 +236,19 @@ static void __fastcall hk_camera(uint8_t* self, float* dt) {
     DWORD pid = 0;
     const bool down = (GetAsyncKeyState(VK_F1) & 0x8000) && (GetWindowThreadProcessId(GetForegroundWindow(), &pid), pid == GetCurrentProcessId());
     const ULONGLONG now = GetTickCount64();
-    if (down && !was) since = now;
+    const bool fresh = down && !was;
+    if (fresh) since = now;
     was = down;
-    if (!down || screen_open() || g_photo_mode || ui_panel_open() || !freecam_in_world()) since = 0;
+    const bool world = freecam_in_world();
+    if (!down || screen_open() || g_photo_mode || ui_panel_open() || !world) since = 0;
+    if (fresh) {
+        logf("look: F1 while playing%s (screen %d, free camera %d, settings %d, in the world %d)", since ? "" : ", not taken", screen_open(),
+             (int)g_photo_mode, ui_panel_open(), world);
+        if (since) {  // no sound: nothing is saved yet
+            g_note = "Keep holding F1 to save this character's look";
+            g_note_at = now;
+        }
+    }
     if (!since || now - since < 1000) return;
     since = 0;
     save_playing();
