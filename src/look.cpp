@@ -13,7 +13,7 @@
 //
 // Loading runs inside the screen's own update, on the game's thread, so only while that screen is open. The
 // playing character is only ever read, in the camera's update (0x492880), which the game also does each frame.
-// None of this needs the app open; without it there's no text on screen, so a sound says what happened.
+// None of this needs the app open; without it there's no text on screen.
 #include "common.h"
 #include "imgui.h"
 #include "looks.h"
@@ -49,10 +49,9 @@ static Look g_wait;                // just loaded, looked at again once the mode
 static int g_wait_tries;
 static ULONGLONG g_wait_at;
 
-static void note(const char* text, bool ok = false) {
+static void note(const char* text) {
     g_note = text;
     g_note_at = GetTickCount64();
-    if (!mod_on()) MessageBeep(ok ? MB_OK : MB_ICONHAND);
     logf("look: %s", text);
 }
 
@@ -62,7 +61,7 @@ static void note_name(const char* fmt, const char* name) {
     static int at;
     at = (at + 1) % 4;
     snprintf(text[at], sizeof text[at], fmt, name);
-    note(text[at], true);
+    note(text[at]);
 }
 
 // Saves it and has it be the one that's loaded next.
@@ -227,7 +226,7 @@ static void __fastcall hk_camera(uint8_t* self, float* dt) {
     if (fresh) {
         logf("look: F1 while playing%s (screen %d, free camera %d, settings %d, in the world %d)", since ? "" : ", not taken", screen_open(),
              (int)g_photo_mode, ui_panel_open(), world);
-        if (since) {  // no sound: nothing is saved yet
+        if (since) {
             g_note = "Keep holding F1 to save this character's look";
             g_note_at = now;
         }
