@@ -26,6 +26,7 @@
 #include <windows.h>
 #include <winhttp.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <tlhelp32.h>
 #include <string>
 #include <vector>
@@ -34,6 +35,7 @@
 #include "../src/deadzone.h"
 #include "../src/fixes.h"
 #include "../src/looks.h"
+#include "../src/ds2cp.h"
 
 #ifndef FC_VERSION
 #define FC_VERSION "dev"
@@ -44,12 +46,12 @@ static const wchar_t* UA = L"DS2Freecam-Updater";
 // The files of a release that are installed.
 static const char* WANTED[] = {"xinput1_3.dll", "DS2Freecam-Update.exe", "ds2-freecam-licenses.txt"};
 
-enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOKS, ID_LOOK, ID_RENAME, ID_DELETE, ID_OVERWRITE, ID_NAME, ID_TIMER, ID_FAST, WM_STATUS = WM_APP + 1, WM_DONE };
+enum { ID_LAUNCH = 101, ID_UPDATE, ID_CONTROLS, ID_DZ_ON, ID_DEAD_LESS, ID_DEAD_MORE, ID_ANTI_LESS, ID_ANTI_MORE, ID_JUMP, ID_LOGOS, ID_OFFLINE, ID_MENU, ID_LOOKS, ID_LOOK, ID_RENAME, ID_DELETE, ID_OVERWRITE, ID_IMPORT, ID_EXPORT, ID_NAME, ID_TIMER, ID_FAST, WM_STATUS = WM_APP + 1, WM_DONE };
 
 static const wchar_t* DLL = L"xinput1_3.dll";
 static const wchar_t* DLL_OFF = L"xinput1_3.dll.off";  // what Turn off in builds 30 to 32 renamed it to
 
-static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[5], g_look, g_rename, g_delete, g_overwrite, g_name;
+static HWND g_wnd, g_launch, g_update, g_controls, g_dz_on, g_dz_step[4], g_fix[5], g_look, g_rename, g_delete, g_overwrite, g_import, g_export, g_name;
 static std::wstring g_dir;     // folder of this exe, trailing backslash
 static std::wstring g_data;    // %LOCALAPPDATA%\ds2-freecam\ (trailing backslash)
 
@@ -509,10 +511,12 @@ static void refresh_buttons() {
     set_button(g_fix[4], g_fixes.looks ? L"Turn off" : L"Turn on", true);
     if (!g_renaming && load_presets()) InvalidateRect(g_wnd, nullptr, FALSE);
     const pm::Preset* p = chosen_preset();
-    set_button(g_look, p ? widen(p->name).c_str() : L"None saved yet", p != nullptr);
+    set_button(g_look, p ? widen(p->name).c_str() : L"No look saved yet", p != nullptr);
     set_button(g_rename, g_renaming ? L"OK" : L"Rename", p != nullptr);
     set_button(g_delete, g_renaming ? L"Cancel" : L"Delete", p != nullptr);
     set_button(g_overwrite, g_sure ? L"Sure?" : g_taking ? L"..." : L"Overwrite", p != nullptr && !g_renaming && !g_taking);
+    set_button(g_import, L"Import", !g_renaming);
+    set_button(g_export, L"Export", p != nullptr && !g_renaming);
     const bool dz = g_dz.on && held_by_game(DEADZONE_SIGNAL), jump = g_fixes.jump && held_by_game(JUMPFIX_SIGNAL);
     if (dz != g_dz_working || jump != g_jump_working) {
         g_dz_working = dz;
@@ -601,15 +605,13 @@ static void paint(HWND w) {
     draw_text(dc, g_font, DIM, L"These work with this window closed too.", {l, px(FIX_TOP + 5 * DZ_ROW - 2), r, px(FIX_TOP + FIX_H - 4)},
               DT_SINGLELINE | DT_VCENTER);
 
-    draw_text(dc, g_font, TEXT, L"Look preset",
-              row_at(LOOK_TOP, 0), DT_SINGLELINE | DT_VCENTER);
     draw_text(dc, g_font, DIM, g_renaming          ? L"Type a name, then press Enter."
                                : !g_fixes.looks    ? L"Turned off above, with their hotkeys."
                                : g_presets.empty() ? L"Character creation: L3+X or F1 saves one."
                                                    : L"Character creation: L3+Y or F2 loads this one.",
               {l, px(LOOK_TOP + 2 * DZ_ROW - 2), r, px(LOOK_TOP + LOOK_H - 4)}, DT_SINGLELINE | DT_VCENTER);
     if (g_renaming) {  // the frame around the field
-        rc = row_at(LOOK_TOP, 1);
+        rc = row_at(LOOK_TOP, 0);
         draw_box(dc, rc, BG, ACCENT, px(8));
     }
 
@@ -755,6 +757,76 @@ static void overwrite_goes_on() {  // every 100 ms
     if (!g_sure && !g_taking) KillTimer(g_wnd, ID_FAST);
 }
 
+// Import and Export: the Shopping Mod's .ds2cp files.
+static const wchar_t* CP_FILTER = L"Look presets (*.ds2cp)\0*.ds2cp\0";
+static void import_presets() {
+    std::vector<wchar_t> names(32768);
+    OPENFILENAMEW o{};
+    o.lStructSize = sizeof o;
+    o.hwndOwner = g_wnd;
+    o.lpstrFilter = CP_FILTER;
+    o.lpstrFile = names.data();
+    o.nMaxFile = (DWORD)names.size();
+    o.lpstrTitle = L"Import look presets";
+    o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_EXPLORER | OFN_ALLOWMULTISELECT;
+    if (!GetOpenFileNameW(&o)) return;
+    std::vector<std::wstring> files;  // one path, or a folder and the names in it
+    for (const wchar_t* p = names.data(); *p; p += lstrlenW(p) + 1) files.push_back(p);
+    if (files.size() > 1) {
+        std::wstring folder = files[0];
+        if (folder.back() != L'\\') folder += L'\\';
+        files.erase(files.begin());
+        for (std::wstring& f : files) f = folder + f;
+    }
+    int done = 0;
+    std::wstring last, bad;
+    for (const std::wstring& f : files) {
+        pm::Look l;
+        pm::Sliders s;
+        pm::Preset p;
+        std::string text, name;
+        const std::wstring file = f.substr(f.find_last_of(L'\\') + 1);
+        if (!read_file(f, text) || text.size() > 100000 || !pm::cp_read(text, &l, &s, &name)) {
+            bad = L"Couldn't import " + file + L": it isn't a look preset of the Shopping Mod.";
+            continue;
+        }
+        if (name.empty()) name = pm::cp_cut(narrow(file.substr(0, file.find_last_of(L'.'))), 40);
+        if (pm::looks_add(g_data.c_str(), l, &p, &s, name.c_str()) == pm::ADD_FAILED || !pm::looks_choose(g_data.c_str(), p.id)) {
+            bad = L"Couldn't save " + file + L" as a preset.";
+            continue;
+        }
+        done++;
+        last = widen(p.name);
+    }
+    if (!bad.empty()) note(bad);
+    else if (done) note(L"Imported " + (done > 1 ? std::to_wstring(done) + L" presets" : last) + L". Load " + (done > 1 ? L"the chosen one" : L"it") + L" in character creation with L3+Y or F2.");
+}
+static void export_preset() {
+    load_presets();
+    const pm::Preset* c = chosen_preset();
+    if (!c) return;
+    const pm::Preset p = *c;
+    const std::wstring name = widen(p.name);
+    if (!p.has_sliders)  // only the game can work them out, and it does that by itself
+        return note(L"The game has to prepare it first: open character creation or play a character, then press Export again.");
+    wchar_t path[MAX_PATH] = L"";
+    for (size_t i = 0, n = 0; i < name.size() && n < 60; i++)
+        if (name[i] >= 32 && !wcschr(L"<>:\"/\\|?*", name[i])) path[n++] = name[i];
+    OPENFILENAMEW o{};
+    o.lStructSize = sizeof o;
+    o.hwndOwner = g_wnd;
+    o.lpstrFilter = CP_FILTER;
+    o.lpstrFile = path;
+    o.nMaxFile = MAX_PATH;
+    o.lpstrDefExt = L"ds2cp";
+    o.lpstrTitle = L"Export a look preset";
+    o.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    if (!GetSaveFileNameW(&o)) return;
+    const std::wstring file = path;
+    note(write_file(file, pm::cp_write(p.look, p.sliders, p.name)) ? L"Exported " + name + L" to " + file.substr(file.find_last_of(L'\\') + 1) + L"."
+                                                                    : L"Couldn't write " + file + L".");
+}
+
 static void draw_button(const DRAWITEMSTRUCT& d) {
     const bool off = d.itemState & ODS_DISABLED, down = d.itemState & ODS_SELECTED, big = d.CtlID == ID_LAUNCH;
     const bool focus = (d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT);
@@ -861,6 +933,10 @@ static LRESULT CALLBACK wndproc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             else delete_preset();
         } else if (LOWORD(wp) == ID_OVERWRITE) {
             overwrite();
+            refresh_buttons();
+        } else if (LOWORD(wp) == ID_IMPORT || LOWORD(wp) == ID_EXPORT) {
+            if (LOWORD(wp) == ID_IMPORT) import_presets();
+            else export_preset();
             refresh_buttons();
         } else if (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL) {  // Enter and Escape
             end_rename(LOWORD(wp) == IDOK);
@@ -978,11 +1054,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     for (int i = 0; i < 4; i++)
         g_dz_step[i] = button(i % 2 ? MARGIN + LEFT_W - STEP_W : STEP_X, DZ_TOP + (1 + i / 2) * DZ_ROW, STEP_W, 30, ID_DEAD_LESS + i);
     for (int i = 0; i < 5; i++) g_fix[i] = button(MARGIN + LEFT_W - 100, FIX_TOP + i * DZ_ROW, 100, 30, ID_JUMP + i);
-    g_rename = button(MARGIN + LEFT_W - 2 * 100 - GAP, LOOK_TOP, 100, 30, ID_RENAME);
-    g_delete = button(MARGIN + LEFT_W - 100, LOOK_TOP, 100, 30, ID_DELETE);
-    g_overwrite = button(MARGIN + LEFT_W - 3 * 100 - 2 * GAP, LOOK_TOP, 100, 30, ID_OVERWRITE);
-    g_look = button(MARGIN, LOOK_TOP + DZ_ROW, LEFT_W, 30, ID_LOOK);
-    g_name = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, px(MARGIN + 10), px(LOOK_TOP + DZ_ROW + 8), px(LEFT_W - 20),
+    g_look = button(MARGIN, LOOK_TOP, LEFT_W, 30, ID_LOOK);
+    HWND* const small[5] = {&g_overwrite, &g_rename, &g_delete, &g_import, &g_export};
+    const int small_id[5] = {ID_OVERWRITE, ID_RENAME, ID_DELETE, ID_IMPORT, ID_EXPORT}, small_w = (LEFT_W - 4 * GAP) / 5;
+    for (int i = 0; i < 5; i++) *small[i] = button(MARGIN + i * (small_w + GAP), LOOK_TOP + DZ_ROW, small_w, 30, small_id[i]);
+    g_name = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, px(MARGIN + 10), px(LOOK_TOP + 8), px(LEFT_W - 20),
                            px(18), g_wnd, (HMENU)(INT_PTR)ID_NAME, inst, nullptr);
     SendMessageW(g_name, WM_SETFONT, (WPARAM)g_font, FALSE);
     SendMessageW(g_name, EM_SETLIMITTEXT, 40, 0);

@@ -17,6 +17,9 @@ struct Preset {
     int id = 0;
     Look look = {};
     char name[LOOK_NAME] = "";  // UTF-8; "Preset 3" until it's given one
+    Sliders sliders = {};
+    bool has_sliders = false;  // the game adds them, for the export (ds2cp.h)
+    bool waiting = false;      // imported: the game still has to make the shape from the sliders
 };
 
 inline bool looks_path(const wchar_t* dir, const wchar_t* name, wchar_t* out) {
@@ -60,8 +63,10 @@ inline bool looks_read(const wchar_t* dir, int id, Preset* out) {
     wchar_t path[MAX_PATH];
     char text[LOOK_TEXT];
     Preset p;
-    if (id <= 0 || !looks_file(dir, id, path) || !looks_text(path, text, sizeof text) || !look_parse(text, &p.look)) return false;
+    if (id <= 0 || !looks_file(dir, id, path) || !looks_text(path, text, sizeof text) || !look_parse(text, &p.look, &p.waiting)) return false;
     p.id = id;
+    p.has_sliders = look_sliders(text, &p.sliders);
+    if (p.waiting && !p.has_sliders) return false;
     look_name(text, p.name);
     if (!p.name[0]) snprintf(p.name, sizeof p.name, "Preset %d", id);
     *out = p;
@@ -109,27 +114,42 @@ inline bool looks_chosen(const wchar_t* dir, Preset* out) {
 }
 
 enum Added { ADD_FAILED, ADD_NEW, ADD_KNOWN };
+// In its own file again, with another name if that's given.
+inline bool looks_write(const wchar_t* dir, const Preset& p, const char* name = nullptr) {
+    wchar_t path[MAX_PATH];
+    char text[LOOK_TEXT], plain[24];
+    snprintf(plain, sizeof plain, "Preset %d", p.id);
+    if (!name) name = strcmp(p.name, plain) ? p.name : "";
+    look_format(p.look, text, sizeof text, name, p.has_sliders ? &p.sliders : nullptr, p.waiting);
+    return looks_file(dir, p.id, path) && looks_put(dir, path, text, true);
+}
 // A new preset, or the one that's already this very look.
-inline Added looks_add(const wchar_t* dir, const Look& l, Preset* out) {
+inline Added looks_add(const wchar_t* dir, const Look& l, Preset* out, const Sliders* s = nullptr, const char* name = "") {
     int last = 0;
     for (int id : looks_ids(dir)) {
         last = id;
-        if (looks_read(dir, id, out) && look_sum(out->look) == look_sum(l) && !memcmp(out->look.rec, l.rec, LOOK_RECORD)) return ADD_KNOWN;
+        if (!looks_read(dir, id, out)) continue;
+        if (s) {  // imported: compared by its sliders and all but the shape, which may be made already
+            uint8_t a[LOOK_RECORD], b[LOOK_RECORD];
+            memcpy(a, out->look.rec, sizeof a);
+            memcpy(b, l.rec, sizeof b);
+            memset(a + LOOK_SHAPE, 0, LOOK_SHAPE_N);
+            memset(b + LOOK_SHAPE, 0, LOOK_SHAPE_N);
+            if (out->has_sliders && !memcmp(&out->sliders, s, sizeof *s) && !memcmp(a, b, sizeof a)) return ADD_KNOWN;
+        } else if (!out->waiting && look_sum(out->look) == look_sum(l) && !memcmp(out->look.rec, l.rec, LOOK_RECORD)) {
+            return ADD_KNOWN;
+        }
     }
     wchar_t path[MAX_PATH];
     char text[LOOK_TEXT];
-    look_format(l, text, sizeof text);
+    look_format(l, text, sizeof text, name, s, s != nullptr);
     for (int id = last + 1; id < last + 10; id++)  // (the other program may just have taken a number)
         if (looks_file(dir, id, path) && looks_put(dir, path, text, false)) return looks_read(dir, id, out) ? ADD_NEW : ADD_FAILED;
     return ADD_FAILED;
 }
 inline bool looks_rename(const wchar_t* dir, int id, const char* name) {
     Preset p;
-    wchar_t path[MAX_PATH];
-    char text[LOOK_TEXT];
-    if (!looks_read(dir, id, &p) || !looks_file(dir, id, path)) return false;
-    look_format(p.look, text, sizeof text, name);
-    return looks_put(dir, path, text, true);
+    return looks_read(dir, id, &p) && looks_write(dir, p, name);
 }
 
 // Overwriting a preset: the app asks with an empty looks\take.txt, the game answers with the look it has now in

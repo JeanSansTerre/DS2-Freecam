@@ -27,8 +27,8 @@ To remove the mod for good, delete `xinput1_3.dll` from the game folder.
 
 ## Stick deadzone
 
-The game ignores small stick movements, a lot of them. The app's **Stick deadzone** evens that out, as the Durazno mod does
-with its LinearADZ on, so Durazno isn't needed (its `xinput1_3.dll` can't be installed together with this one).
+The game ignores small stick movements, a lot of them. The app's **Stick deadzone** evens that out, as the
+[Durazno](https://github.com/KrossX/Durazno) mod by KrossX does with its LinearADZ on, so Durazno isn't needed (its `xinput1_3.dll` can't be installed together with this one).
 
 - **Deadzone**: how much of the stick's middle does nothing. Raise it if the character or camera drifts by itself.
 - **Anti-deadzone**: where the game starts to notice the stick. Lower it if the smallest push already moves too much,
@@ -93,6 +93,10 @@ hold **F1** for a second while playing. All of it works with the app closed too,
 Looks can't be loaded anywhere but on the creation screen. **Look presets** in the app turns all of this off, hotkeys
 included. The presets are in `%LOCALAPPDATA%\ds2-freecam\looks`, one
 small file each.
+**Import** and **Export** read and write `.ds2cp` files, the presets of the
+[Shopping Mod](https://www.nexusmods.com/darksouls2/mods/917) by \_DTG\_, so looks shared for it work here and yours work there.
+Only the game can turn such a file's face sliders into a face and back: an imported preset is made ready the first time you load
+it, and a preset can be exported once the game has run with this version, in character creation or playing a character.
 
 **Play as nearest NPC** (Misc tab, a first version, not yet tried in game) lets you walk as an NPC standing within
 15 m: the left stick walks and B runs, as the camera on screen sees it (ZQSD and Space on the keyboard). Your own
