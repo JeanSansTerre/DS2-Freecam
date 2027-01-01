@@ -15,3 +15,5 @@ The faster menu (src/fixes.cpp) is based on Faster Menu in SilkySouls2 by Shilke
 (MIT, https://github.com/borgCode/SilkySouls2).
 The borderless window (src/borderless.cpp) takes after GoBorderless by adamk33n3r; none of its code
 is in here (https://github.com/adamk33n3r/GoBorderless).
+The stick deadzone (src/deadzone.h) works the way Durazno by KrossX does; none of Durazno's code is
+in here (https://github.com/KrossX/Durazno).
