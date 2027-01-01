@@ -35,15 +35,16 @@ static void run_tests() {}
 int main() {
     run_tests();
     Fixes f, r;
-    check(f.jump && f.logos && f.offline && f.menu && f.looks, "all on without a file");
+    check(f.jump && f.logos && f.offline && f.menu && f.looks && f.borderless, "all on without a file");
     char t[128];
-    f.jump = f.offline = f.menu = f.looks = false;
+    f.jump = f.offline = f.menu = f.looks = f.borderless = false;
     fixes_format(f, t, sizeof t);
-    check(fixes_parse(t, &r) && !r.jump && r.logos && !r.offline && !r.menu && !r.looks, "the settings come back as saved");
+    check(fixes_parse(t, &r) && !r.jump && r.logos && !r.offline && !r.menu && !r.looks && !r.borderless, "the settings come back as saved");
     check(!fixes_parse("jumpfix=1\nskip", &r) && !r.jump, "half a file changes nothing");
     check(fixes_parse("jumpfix=0\nskiplogos=0\n", &r) && !r.logos && r.offline, "an older file: offline is on");
     check(fixes_parse("jumpfix=0\nskiplogos=0\noffline=0\n", &r) && !r.offline && r.menu, "a file from before the faster menu: it's on");
     check(fixes_parse("jumpfix=0\nskiplogos=0\noffline=0\nfastermenu=0\n", &r) && !r.menu && r.looks, "a file from before the presets' switch: they're on");
+    check(fixes_parse("jumpfix=0\nskiplogos=0\noffline=0\nfastermenu=0\nlookpresets=0\n", &r) && !r.looks && r.borderless, "a file from before the borderless window: it's on");
     if (!fails) printf("fixes ok\n");
     return fails;
 }

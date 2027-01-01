@@ -50,7 +50,7 @@ done
 for p in "${pids[@]}"; do wait "$p"; done
 
 "${zig[@]}" c++ -target x86_64-windows-gnu -shared -o "$out/xinput1_3.dll" "${objs[@]}" "$here/src/xinput1_3.def" \
-  -ld3d11 -ldxgi -ld3dcompiler_47 -luser32 -lkernel32
+  -ld3d11 -ldxgi -ld3dcompiler_47 -luser32 -lshell32 -lole32 -luuid -lgdi32 -lkernel32
 # The updater: a small window that installs the newest release beside itself (updater/).
 "${zig[@]}" rc -- "$here/updater/app.rc" "$obj/app.res"  # its icon
 "${zig[@]}" c++ -std=c++17 -target x86_64-windows-gnu -O2 -g0 -DNDEBUG -municode -Wl,--subsystem,windows \

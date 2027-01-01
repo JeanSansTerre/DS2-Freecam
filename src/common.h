@@ -29,6 +29,9 @@ void deadzone_after(XINPUT_GAMEPAD* g, LONG s);  // ...and, after our own change
 void fixes_early();  // DllMain, before the game runs: the logos
 void fixes_poll();   // init_thread, as deadzone_poll: the jump
 
+// borderless.cpp: the game's window fills the screen in windowed mode, also with the app closed
+bool borderless_poll(bool on);  // as deadzone_poll; true: it's borderless now
+
 // input.cpp: the pad as photo mode sees it, read once per frame on the render thread.
 struct Pad {
     bool connected = false;

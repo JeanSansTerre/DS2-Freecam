@@ -173,9 +173,10 @@ void fixes_poll() {
     static int found = -1;  // not looked for yet
     static uint8_t* store;
     static bool on;
-    static HANDLE signal;
+    static HANDLE signal, borderless_signal;
     read_fixes();
     look_switch(g_fixes.looks);
+    signal_app(&borderless_signal, BORDERLESS_SIGNAL, borderless_poll(g_fixes.borderless));
     if (g_offline[0]) {  // once: did the change outlast the game's own start?
         if (g_offline[0][0] != 0x30 || g_offline[1][0] != 0x30) logf("offline: the game's code was put back");
         g_offline[0] = nullptr;
