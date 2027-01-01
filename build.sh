@@ -55,7 +55,7 @@ for p in "${pids[@]}"; do wait "$p"; done
 "${zig[@]}" rc -- "$here/updater/app.rc" "$obj/app.res"  # its icon
 "${zig[@]}" c++ -std=c++17 -target x86_64-windows-gnu -O2 -g0 -DNDEBUG -municode -Wl,--subsystem,windows \
   "-DFC_VERSION=\"${FC_VERSION:-dev}\"" "$here/updater/updater.cpp" "$obj/app.res" -o "$out/DS2Freecam-Update.exe" \
-  -lwinhttp -lshell32 -luser32 -lgdi32 -lkernel32
+  -lwinhttp -lcomdlg32 -lshell32 -luser32 -lgdi32 -lkernel32
 rm -f "$out"/*.pdb "$out"/*.lib
 python3 "$here/normalize_pe.py" "$out/DS2Freecam-Update.exe"
 # lld stamps the link time and a random GUID into the PE; make the output reproducible.
