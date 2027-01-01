@@ -25,6 +25,12 @@ is killed or the PC shuts down, the mod is off too.
 
 To remove the mod for good, delete `xinput1_3.dll` from the game folder.
 
+## Borderless window
+
+With the game set to windowed in its own options, its window fills the screen without a title bar or edges, so you can switch to
+other windows at once. Any resolution works, and your screen's own is the sharpest. A picture of another shape keeps it, with black
+bars. Full screen stays as it is. It works with the app closed too, and **Borderless window** in the app turns it off.
+
 ## Stick deadzone
 
 The game ignores small stick movements, a lot of them. The app's **Stick deadzone** evens that out, as the

@@ -13,5 +13,7 @@ The jump fix and logo skip (src/fixes.cpp) are based on the SotFS BabyJump & No-
 pseudostripy, B3LYP and r3sus (MIT, https://github.com/pseudostripy/bbj_mod_sotfs).
 The faster menu (src/fixes.cpp) is based on Faster Menu in SilkySouls2 by Shilkey (borgCode)
 (MIT, https://github.com/borgCode/SilkySouls2).
+The borderless window (src/borderless.cpp) takes after GoBorderless by adamk33n3r; none of its code
+is in here (https://github.com/adamk33n3r/GoBorderless).
 The stick deadzone (src/deadzone.h) works the way Durazno by KrossX does; none of Durazno's code is
 in here (https://github.com/KrossX/Durazno).
